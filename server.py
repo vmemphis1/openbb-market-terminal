@@ -1,0 +1,436 @@
+"""Local market terminal on top of OpenBB. Run: python server.py (see README.md)"""
+
+import json
+import math
+import os
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote as quote_url
+from urllib.request import urlopen
+
+import certifi
+
+# python.org builds of Python ship without a CA bundle wired up.
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+
+import uvicorn
+from curl_cffi import requests
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from openbb import obb
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from live import KEYS, MACRO, redact, stream, transform
+
+HERE = Path(__file__).parent
+PORT = int(os.environ.get("PORT", "8700"))
+
+# Edit these lists to change what is on screen: (Yahoo symbol, label).
+GROUPS = {
+    "indices": [("^GSPC", "S&P 500"), ("^IXIC", "Nasdaq"), ("^DJI", "Dow"), ("^RUT", "Russell 2000"),
+                ("^VIX", "VIX"), ("^AXJO", "ASX 200"), ("^N225", "Nikkei"), ("^HSI", "Hang Seng"),
+                ("^FTSE", "FTSE 100"), ("^GDAXI", "DAX"), ("^STOXX50E", "Euro Stoxx 50")],
+    "fx": [("EURUSD=X", "EUR/USD"), ("GBPUSD=X", "GBP/USD"), ("AUDUSD=X", "AUD/USD"),
+           ("USDJPY=X", "USD/JPY"), ("USDCNY=X", "USD/CNY"), ("DX-Y.NYB", "Dollar Index")],
+    "commodities": [("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper"), ("CL=F", "WTI Crude"),
+                    ("BZ=F", "Brent"), ("NG=F", "Nat Gas")],
+    "crypto": [("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("SOL-USD", "Solana"), ("XRP-USD", "XRP")],
+    "sectors": [("XLK", "Technology"), ("XLF", "Financials"), ("XLV", "Health Care"), ("XLE", "Energy"),
+                ("XLY", "Cons. Discr."), ("XLP", "Cons. Staples"), ("XLI", "Industrials"),
+                ("XLB", "Materials"), ("XLU", "Utilities"), ("XLRE", "Real Estate"), ("XLC", "Comm. Services")],
+    "stocks": [(s, s) for s in (
+        "AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD NFLX JPM BAC V MA UNH LLY XOM CVX WMT COST "
+        "HD PG KO DIS CRM ORCL INTC QCOM BA CAT").split()],
+}
+# Crypto and FX on the Finnhub live stream: board symbol -> Finnhub symbol.
+# Coinbase quotes in real USD; OANDA streams FX around the clock on weekdays.
+# USD/CNY and the Dollar Index have no free stream and stay on 30 s Yahoo polling.
+LIVE_24H = {
+    "BTC-USD": "COINBASE:BTC-USD", "ETH-USD": "COINBASE:ETH-USD",
+    "SOL-USD": "COINBASE:SOL-USD", "XRP-USD": "COINBASE:XRP-USD",
+    "EURUSD=X": "OANDA:EUR_USD", "GBPUSD=X": "OANDA:GBP_USD",
+    "AUDUSD=X": "OANDA:AUD_USD", "USDJPY=X": "OANDA:USD_JPY",
+}
+NEWS_SYMBOLS =["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "GC=F", "CL=F", "BTC-USD"]
+
+QUOTE_EVERY, NEWS_EVERY, CURVE_EVERY, EARNINGS_EVERY = 30, 180, 3600, 3600
+SYMBOL_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$")
+
+state = {"quotes": {}, "news": [], "curve": {}, "earnings": [], "macro": [], "oil": [], "gas": [], "updated": {}, "errors": {}}
+lock = threading.Lock()
+pool = ThreadPoolExecutor(max_workers=10)
+detail_pool = ThreadPoolExecutor(max_workers=4)
+local = threading.local()
+
+
+def num(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def history(symbol, interval, span):
+    """Price bars straight from Yahoo's chart endpoint.
+
+    OpenBB's yfinance provider makes several requests per call and does not run
+    them in parallel, which is too slow for a live board. Everything else here
+    goes through OpenBB.
+    """
+    if not hasattr(local, "session"):
+        local.session = requests.Session(impersonate="chrome")
+    response = local.session.get(
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{quote_url(symbol, safe='')}",
+        params={"interval": interval, "range": span}, timeout=15,
+    )
+    response.raise_for_status()
+    result = response.json()["chart"]["result"][0]
+    offset = result["meta"].get("gmtoffset", 0)
+    values = result["indicators"]["quote"][0]
+    bars = []
+    for i, stamp in enumerate(result.get("timestamp") or []):
+        o, h, l, c = (num(values[k][i]) for k in ("open", "high", "low", "close"))
+        if None in (o, h, l, c):
+            continue
+        when = datetime.fromtimestamp(stamp + offset, timezone.utc).strftime("%Y-%m-%d %H:%M")
+        bars.append({"t": when, "o": o, "h": h, "l": l, "c": c, "v": num(values["volume"][i]) or 0})
+    if not bars:
+        raise ValueError("no bars")
+    return bars
+
+
+def quote(symbol):
+    bars = history(symbol, "1d", "2mo")
+    # One close per date: Yahoo sometimes repeats today as an extra live bar.
+    days = {bar["t"][:10]: bar for bar in bars}
+    closes = [bar["c"] for bar in days.values()]
+    last, prev, bar = closes[-1], closes[-2], list(days.values())[-1]
+    return {
+        "last": last, "chg": last - prev, "pct": (last / prev - 1) * 100,
+        "high": bar["h"], "low": bar["l"], "volume": bar["v"],
+        "date": bar["t"][:10], "spark": closes[-22:], "at": time.time(),
+    }
+
+
+def refresh_quotes():
+    symbols = [s for group in GROUPS.values() for s, _ in group]
+
+    def one(symbol):
+        try:
+            result = quote(symbol)
+        except Exception as exc:  # keep the previous value; it shows as stale
+            return symbol, f"{type(exc).__name__}"
+        with lock:
+            state["quotes"][symbol] = result
+        return symbol, None
+
+    failed = [s for s, err in pool.map(one, symbols) if err]
+    if len(failed) == len(symbols):
+        raise RuntimeError("every quote failed (offline or rate limited)")
+    with lock:
+        state["errors"]["quotes_partial"] = ", ".join(failed) if failed else None
+
+
+def company_news(symbol, limit=8):
+    df = obb.news.company(symbol=symbol, limit=limit, provider="yfinance").to_df()
+    items = []
+    for when, row in df.iterrows():
+        url = str(row.get("url") or "")
+        items.append({
+            "time": when.isoformat(), "title": str(row.get("title") or ""), "symbol": symbol,
+            "source": str(row.get("source") or ""),
+            "url": url if url.startswith(("https://", "http://")) else "",
+        })
+    return items
+
+
+def refresh_news():
+    def safe(symbol):
+        try:
+            return company_news(symbol)
+        except Exception:
+            return []
+
+    seen = {}
+    for items in detail_pool.map(safe, NEWS_SYMBOLS):
+        for item in items:
+            seen.setdefault(item["title"], item)
+    if not seen:
+        raise RuntimeError("no news returned")
+    with lock:
+        state["news"] = sorted(seen.values(), key=lambda i: i["time"], reverse=True)[:60]
+
+
+def refresh_curve():
+    df = obb.fixedincome.government.treasury_rates(
+        start_date=date.today() - timedelta(days=60), provider="federal_reserve"
+    ).to_df()
+    tenors = [("month_1", "1M"), ("month_3", "3M"), ("month_6", "6M"), ("year_1", "1Y"), ("year_2", "2Y"),
+              ("year_3", "3Y"), ("year_5", "5Y"), ("year_7", "7Y"), ("year_10", "10Y"),
+              ("year_20", "20Y"), ("year_30", "30Y")]
+    now, before = df.iloc[-1], df.iloc[-min(22, len(df))]
+    with lock:
+        state["curve"] = {
+            "date": str(df.index[-1])[:10], "prior_date": str(df.index[-min(22, len(df))])[:10],
+            "points": [{"tenor": label, "now": num(now[col]) * 100, "prior": num(before[col]) * 100}
+                       for col, label in tenors if num(now.get(col)) is not None],
+        }
+
+
+def text(value):
+    """A provider field as a string, with missing values as empty."""
+    value = "" if value is None else str(value)
+    return "" if value.lower() in ("nan", "nat", "none", "<na>") else value
+
+
+def refresh_earnings():
+    df = obb.equity.calendar.earnings(
+        start_date=date.today(), end_date=date.today() + timedelta(days=10), provider="nasdaq"
+    ).to_df()
+    rows = [{
+        "date": text(r.get("report_date"))[:10], "symbol": text(r.get("symbol")), "name": text(r.get("name")),
+        "eps": num(r.get("eps_consensus")), "prev": num(r.get("eps_previous")),
+        "when": text(r.get("reporting_time")), "cap": num(r.get("market_cap")),
+    } for r in df.to_dict("records")]
+    # Only companies above US$2B, so the list stays readable.
+    rows = [r for r in rows if r["cap"] and r["cap"] >= 2e9]
+    with lock:
+        state["earnings"] = sorted(rows, key=lambda r: (r["date"], -r["cap"]))[:80]
+
+
+def fred_series(spec):
+    series_id, label, how, unit = spec
+    df = obb.economy.fred_series(series_id, start_date=date.today() - timedelta(days=900), provider="fred").to_df()
+    raw = [(d, num(v)) for d, v in df.iloc[:, 0].items()]
+    values = transform([(d, v) for d, v in raw if v is not None], how)
+    return {"id": series_id, "label": label, "unit": unit, "date": str(values[-1][0])[:10],
+            "value": values[-1][1], "prev": values[-2][1], "history": [v for _, v in values[-24:]]}
+
+
+def refresh_macro():
+    def safe(spec):
+        try:
+            return fred_series(spec)
+        except Exception:
+            return None
+
+    rows = [r for r in detail_pool.map(safe, MACRO) if r]
+    if not rows:
+        raise RuntimeError("FRED returned nothing (check the key)")
+    with lock:
+        state["macro"] = rows
+
+
+OIL = {"WCESTUS1": "Crude ex-SPR", "WCSSTUS1": "Strategic reserve", "WGTSTUS1": "Gasoline",
+       "WDISTUS1": "Distillate", "WKJSTUS1": "Jet fuel"}
+
+
+def refresh_oil():
+    df = obb.commodity.petroleum_status_report(
+        start_date=date.today() - timedelta(days=200), provider="eia"
+    ).to_df()
+    rows = []
+    for code, label in OIL.items():
+        part = df[df["symbol"] == code].sort_index()
+        values = [num(v) / 1000 for v in part["value"] if num(v) is not None]
+        if len(values) > 1:
+            rows.append({"label": label, "unit": "M bbl", "date": str(part.index[-1])[:10],
+                         "value": values[-1], "prev": values[-2], "history": values[-24:]})
+    if not rows:
+        raise RuntimeError("no inventory rows")
+    with lock:
+        state["oil"] = rows
+
+
+def refresh_gas():
+    # EIA's public report file: the keyed API route for this series times out.
+    with urlopen("https://ir.eia.gov/ngs/wngsr.json", timeout=30) as response:
+        report = json.loads(response.read().decode("utf-8-sig"))
+    rows = [{
+        "label": item["name"].title(), "value": num(item["data"][0][1]),
+        "change": num(item["calculated"]["net_change"]),
+        "vs_avg": num(item["calculated"]["pct-chg_5yr-avg"]), "date": item["data"][0][0],
+    } for item in report["series"] if "salt" not in item["name"].lower()]
+    with lock:
+        state["gas"] = rows
+
+
+def loop(name, every, fn):
+    while True:
+        started = time.time()
+        try:
+            fn()
+            with lock:
+                state["updated"][name] = time.time()
+                state["errors"][name] = None
+        except Exception as exc:
+            with lock:
+                state["errors"][name] = redact(f"{type(exc).__name__}: {exc}")[:180]
+        time.sleep(max(5, every - (time.time() - started)))
+
+
+app = FastAPI(docs_url=None, redoc_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+cache = {}
+
+
+def cached(key, ttl, fn):
+    hit = cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    value = fn()
+    if len(cache) > 300:
+        cache.clear()
+    cache[key] = (time.time(), value)
+    return value
+
+
+def check(symbol):
+    symbol = symbol.strip().upper()
+    if not SYMBOL_RE.match(symbol):
+        raise HTTPException(400, "bad symbol")
+    return symbol
+
+
+@app.get("/")
+def index():
+    return FileResponse(HERE / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/state")
+def api_state():
+    with lock:
+        return {**state, "quotes": dict(state["quotes"]), "updated": dict(state["updated"]),
+                "errors": dict(state["errors"]), "groups": GROUPS, "now": time.time()}
+
+
+# range -> (interval, Yahoo range, cache seconds)
+RANGES = {"1D": ("1m", "5d", 15), "5D": ("5m", "5d", 60), "1M": ("60m", "1mo", 120),
+          "6M": ("1d", "6mo", 600), "1Y": ("1d", "1y", 600), "5Y": ("1wk", "5y", 3600)}
+
+
+@app.get("/api/live")
+def api_live():
+    return {"status": stream.status, "trades": stream.snapshot()}
+
+
+@app.get("/api/chart")
+def api_chart(symbol: str, range: str = "1D"):
+    symbol = check(symbol)
+    stream.watch(symbol)
+    if range not in RANGES:
+        raise HTTPException(400, "bad range")
+    interval, span, ttl = RANGES[range]
+
+    def load():
+        bars = history(symbol, interval, span)
+        if range == "1D":  # several days are requested so weekends still show a session
+            bars = [bar for bar in bars if bar["t"][:10] == bars[-1]["t"][:10]]
+        return bars
+
+    try:
+        return {"symbol": symbol, "range": range, "bars": cached(("chart", symbol, range), ttl, load)}
+    except Exception as exc:
+        raise HTTPException(502, f"no chart data for {symbol} ({type(exc).__name__})")
+
+
+@app.get("/api/detail")
+def api_detail(symbol: str):
+    symbol = check(symbol)
+
+    def first(fn):
+        try:
+            row = fn().to_df().iloc[0].to_dict()
+        except Exception:
+            return {}
+        return {k: (v if isinstance(v, str) else num(v)) for k, v in row.items()}
+
+    def load():
+        quote_f = detail_pool.submit(first, lambda: obb.equity.price.quote(symbol, provider="yfinance"))
+        metrics_f = detail_pool.submit(first, lambda: obb.equity.fundamental.metrics(symbol, provider="yfinance"))
+        news_f = detail_pool.submit(company_news, symbol, 10)
+        try:
+            news = news_f.result()
+        except Exception:
+            news = []
+        return {"symbol": symbol, "quote": quote_f.result(), "metrics": metrics_f.result(), "news": news}
+
+    return cached(("detail", symbol), 60, load)
+
+
+def consensus(symbol):
+    r = obb.equity.estimates.consensus(symbol, provider="yfinance").to_df().iloc[0].to_dict()
+    return {
+        "low": num(r.get("target_low")), "high": num(r.get("target_high")),
+        "mean": num(r.get("target_consensus")), "price": num(r.get("current_price")),
+        "rating": text(r.get("recommendation")), "analysts": num(r.get("number_of_analysts")),
+    }
+
+
+def short_interest(symbol):
+    df = obb.equity.shorts.short_interest(symbol, provider="finra").to_df()
+    rows = df.sort_values("settlement_date").tail(24).to_dict("records")
+    last = rows[-1]
+    return {
+        "date": text(last.get("settlement_date"))[:10], "shares": num(last.get("current_short_position")),
+        "change_pct": num(last.get("change_pct")), "days_to_cover": num(last.get("days_to_cover")),
+        "history": [num(r.get("current_short_position")) for r in rows],
+    }
+
+
+def filings(symbol):
+    df = obb.equity.fundamental.filings(symbol=symbol, provider="sec", limit=40).to_df()
+    items = []
+    for r in df.to_dict("records"):
+        url = text(r.get("filing_detail_url")) or text(r.get("report_url"))
+        items.append({
+            "date": text(r.get("filing_date"))[:10], "form": text(r.get("report_type")),
+            "title": text(r.get("primary_doc_description")), "items": text(r.get("items")),
+            "url": url if url.startswith("https://www.sec.gov/") else "",
+        })
+    return sorted(items, key=lambda i: i["date"], reverse=True)[:40]
+
+
+@app.get("/api/research")
+def api_research(symbol: str):
+    symbol = check(symbol)
+    # FINRA and the SEC only cover US listings.
+    us = not (any(ch in symbol for ch in ".^=") or symbol.endswith("-USD"))
+
+    def load():
+        jobs = {"consensus": detail_pool.submit(consensus, symbol)}
+        if us:
+            jobs["short"] = detail_pool.submit(short_interest, symbol)
+            jobs["filings"] = detail_pool.submit(filings, symbol)
+        result = {"symbol": symbol, "us": us, "consensus": None, "short": None, "filings": None}
+        for key, job in jobs.items():
+            try:
+                result[key] = job.result()
+            except Exception:  # no coverage for this symbol, or the source is down
+                pass
+        return result
+
+    return cached(("research", symbol), 900, load)
+
+
+if __name__ == "__main__":
+    for args in (("quotes", QUOTE_EVERY, refresh_quotes), ("news", NEWS_EVERY, refresh_news),
+                 ("curve", CURVE_EVERY, refresh_curve),
+                 ("earnings", EARNINGS_EVERY, refresh_earnings)):
+        threading.Thread(target=loop, args=args, daemon=True).start()
+    # Credentials stay in memory; nothing is written to ~/.openbb_platform.
+    if KEYS.get("FRED_API_KEY"):
+        obb.user.credentials.fred_api_key = KEYS["FRED_API_KEY"]
+        threading.Thread(target=loop, args=("macro", 3600, refresh_macro), daemon=True).start()
+    if KEYS.get("EIA_API_KEY"):
+        obb.user.credentials.eia_api_key = KEYS["EIA_API_KEY"]
+        threading.Thread(target=loop, args=("oil", 3 * 3600, refresh_oil), daemon=True).start()
+    threading.Thread(target=loop, args=("gas", 3 * 3600, refresh_gas), daemon=True).start()
+    stream.start([s for group in ("stocks", "sectors") for s, _ in GROUPS[group]], LIVE_24H)
+    print(f"\n  Terminal running at http://127.0.0.1:{PORT}   (Ctrl+C to stop)\n")
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

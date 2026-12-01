@@ -1,0 +1,10 @@
+# Versions this terminal was tested with (Python 3.14, macOS).
+# openbb[routers] adds the equity, economy, commodity and fixed income commands;
+# openbb-yfinance is the Yahoo Finance provider, which the base package leaves out.
+openbb[routers]==5.0.0
+openbb-yfinance==2.1.0
+fastapi==0.165.0
+uvicorn==0.54.0
+curl_cffi==0.17.0
+websockets==17.4
+certifi

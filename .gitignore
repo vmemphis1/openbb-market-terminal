@@ -1,0 +1,20 @@
+# Your API keys: never commit them.
+keys.env
+*.env
+!keys.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OpenBB's local cache and settings, if pointed here
+OpenBBUserData/
+.openbb_platform/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+.claude/
