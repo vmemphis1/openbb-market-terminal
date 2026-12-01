@@ -84,3 +84,7 @@ The server only listens on `127.0.0.1` and only accepts requests addressed to `l
 ## Data and disclaimer
 
 Prices come from Yahoo Finance's chart endpoint, which is unofficial and may be delayed, rate-limited or changed without notice. Other data comes from the providers named above through OpenBB. Check each provider's terms before relying on it. This project is for personal use and education. It is not investment advice, and the data may be late or wrong.
+
+## License
+
+MIT, see [LICENSE](LICENSE). OpenBB and the other packages this project installs have their own licenses.
