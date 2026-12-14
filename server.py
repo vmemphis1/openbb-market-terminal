@@ -239,16 +239,19 @@ OIL = {"WCESTUS1": "Crude ex-SPR", "WCSSTUS1": "Strategic reserve", "WGTSTUS1": 
 
 
 def refresh_oil():
-    df = obb.commodity.petroleum_status_report(
-        start_date=date.today() - timedelta(days=200), provider="eia"
+    df = obb.eia.petroleum.summary.weekly_supply_estimates(
+        series=",".join(OIL), frequency="weekly",
+        start_date=date.today() - timedelta(days=200), provider="eia",
     ).to_df()
     rows = []
-    for code, label in OIL.items():
-        part = df[df["symbol"] == code].sort_index()
-        values = [num(v) / 1000 for v in part["value"] if num(v) is not None]
-        if len(values) > 1:
-            rows.append({"label": label, "unit": "M bbl", "date": str(part.index[-1])[:10],
-                         "value": values[-1], "prev": values[-2], "history": values[-24:]})
+    if not df.empty:
+        for code, label in OIL.items():
+            part = df[df["series"] == code].sort_index()
+            points = [(str(d)[:10], num(v) / 1000) for d, v in part["value"].items() if num(v) is not None]
+            if len(points) > 1:
+                values = [v for _, v in points]
+                rows.append({"label": label, "unit": "M bbl", "date": points[-1][0],
+                             "value": values[-1], "prev": values[-2], "history": values[-24:]})
     if not rows:
         raise RuntimeError("no inventory rows")
     with lock:
