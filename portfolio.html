@@ -24,6 +24,8 @@ h2{font-size:11px;color:#000;background:var(--amber);padding:2px 6px;display:fle
 h2 button,h2 select{background:#000;color:var(--amber);border:1px solid #000;font:inherit;font-size:11px;padding:0 6px;cursor:pointer}
 h2 button.on{background:var(--amber);color:#000;font-weight:700}
 h2 label{display:flex;gap:6px;align-items:center}
+section[data-fold]>h2{cursor:pointer;user-select:none}
+h2 .fold{min-width:22px;padding:0 4px;font-weight:700}
 .body{overflow:auto;flex:1;min-height:0}
 table{width:100%;border-collapse:collapse}
 td,th{padding:2px 6px;text-align:right;white-space:nowrap}
@@ -112,8 +114,8 @@ input[type=date]{color-scheme:dark}
       </form>
     </section>
     <section id="s-alloc" style="flex:1"><h2><span>Allocation</span><span id="alloctabs"></span></h2><div class="body"><div class="bars" id="alloc"></div></div></section>
-    <section id="s-import" style="flex:none"><h2><span>Import and export</span></h2>
-      <div class="pad">
+    <section id="s-import" data-fold style="flex:none"><h2><span>Import and export</span><button type="button" class="fold" aria-controls="importbody"></button></h2>
+      <div class="pad fold-body" id="importbody">
         <p class="dim">Import the CSV from a Yahoo Finance portfolio's Export button, or any CSV with Symbol, Quantity and Purchase Price columns.</p>
         <label class="check"><input type="checkbox" id="replace"> Replace current holdings</label>
         <div class="actions"><button type="button" id="importbtn" class="primary">Import CSV</button><a class="btn" href="/api/portfolio/export" download>Export CSV</a><input type="file" id="file" accept=".csv,text/csv,text/plain" hidden></div>
@@ -141,7 +143,7 @@ const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$/;
 const BASES = ["AUD","USD","EUR","GBP","NZD","CAD","JPY","CHF","HKD","SGD"];
 
 let P = null, base = store.get("pf-base","AUD"), sortBy = store.get("pf-sort",{k:"value_base",d:-1});
-let open = new Set(store.get("pf-open",[])), allocTab = store.get("pf-alloc","HOLD"), editing = null, lookupSeq = 0;
+let open = new Set(store.get("pf-open",[])), folded = new Set(store.get("pf-folded",[])), allocTab = store.get("pf-alloc","HOLD"), editing = null, lookupSeq = 0;
 const form = $("lotform");
 
 async function api(path, opts){
@@ -246,6 +248,15 @@ function renderAlloc(){
     `<span><i style="width:${((i.w || 0)/max*100).toFixed(2)}%"></i></span><span class="v">${i.w == null ? "—" : fmt(i.w,1) + "%"}</span></div>`).join("");
 }
 
+// Panels with data-fold minimise to their title bar; the choice is remembered.
+function applyFolds(){
+  document.querySelectorAll("section[data-fold]").forEach(s => {
+    const f = folded.has(s.id), b = s.querySelector("h2 .fold"), name = s.querySelector("h2 span").textContent;
+    s.querySelector(".fold-body").hidden = f;
+    b.textContent = f ? "+" : "−"; b.title = f ? "Expand" : "Minimise";
+    b.setAttribute("aria-expanded", String(!f)); b.setAttribute("aria-label", `${f ? "Expand" : "Minimise"} ${name}`);
+  });
+}
 function saveOpen(){ store.set("pf-open", [...open]); }
 function toggle(sym){ open.has(sym) ? open.delete(sym) : open.add(sym); saveOpen(); renderHoldings(); }
 function findLot(id){ for(const h of P?.holdings || []) for(const l of h.lots) if(l.id === id) return l; }
@@ -363,8 +374,14 @@ document.addEventListener("click", e => {
     sortBy = sortBy.k === k ? {k, d: -sortBy.d} : {k, d: TEXT_COLS.has(k) ? 1 : -1};
     store.set("pf-sort", sortBy); renderHoldings();
   }
+  else if((el = on("section[data-fold] > h2"))){
+    const id = el.parentElement.id;
+    folded.has(id) ? folded.delete(id) : folded.add(id);
+    store.set("pf-folded", [...folded]); applyFolds();
+  }
   else if((el = on("tr.h"))) toggle(el.dataset.h);
 });
+applyFolds();
 $("holdings").addEventListener("keydown", e => {
   const row = e.target.closest("tr.h");
   if(row && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); toggle(row.dataset.h); document.querySelector(`tr.h[data-h="${CSS.escape(row.dataset.h)}"]`)?.focus(); }
