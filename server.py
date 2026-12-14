@@ -3,7 +3,6 @@
 import json
 import math
 import os
-import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -19,12 +18,16 @@ os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 import uvicorn
 from curl_cffi import requests
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from openbb import obb
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from live import KEYS, MACRO, redact, stream, transform
+from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
+                       parse_day, to_csv)
+from portfolio import value as portfolio_value
 
 HERE = Path(__file__).parent
 PORT = int(os.environ.get("PORT", "8700"))
@@ -58,7 +61,6 @@ LIVE_24H = {
 NEWS_SYMBOLS =["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "GC=F", "CL=F", "BTC-USD"]
 
 QUOTE_EVERY, NEWS_EVERY, CURVE_EVERY, EARNINGS_EVERY = 30, 180, 3600, 3600
-SYMBOL_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$")
 
 state = {"quotes": {}, "news": [], "curve": {}, "earnings": [], "macro": [], "oil": [], "gas": [], "updated": {}, "errors": {}}
 lock = threading.Lock()
@@ -75,8 +77,9 @@ def num(value):
     return value if math.isfinite(value) else None
 
 
-def history(symbol, interval, span):
-    """Price bars straight from Yahoo's chart endpoint.
+def chart(symbol, **params):
+    """(meta, price bars) straight from Yahoo's chart endpoint. params are Yahoo's:
+    interval plus either range or period1 and period2 (unix seconds).
 
     OpenBB's yfinance provider makes several requests per call and does not run
     them in parallel, which is too slow for a live board. Everything else here
@@ -86,7 +89,7 @@ def history(symbol, interval, span):
         local.session = requests.Session(impersonate="chrome")
     response = local.session.get(
         f"https://query2.finance.yahoo.com/v8/finance/chart/{quote_url(symbol, safe='')}",
-        params={"interval": interval, "range": span}, timeout=15,
+        params=params, timeout=15,
     )
     response.raise_for_status()
     result = response.json()["chart"]["result"][0]
@@ -101,11 +104,15 @@ def history(symbol, interval, span):
         bars.append({"t": when, "o": o, "h": h, "l": l, "c": c, "v": num(values["volume"][i]) or 0})
     if not bars:
         raise ValueError("no bars")
-    return bars
+    return result["meta"], bars
+
+
+def history(symbol, interval, span):
+    return chart(symbol, interval=interval, range=span)[1]
 
 
 def quote(symbol):
-    bars = history(symbol, "1d", "2mo")
+    meta, bars = chart(symbol, interval="1d", range="2mo")
     # One close per date: Yahoo sometimes repeats today as an extra live bar.
     days = {bar["t"][:10]: bar for bar in bars}
     closes = [bar["c"] for bar in days.values()]
@@ -114,6 +121,7 @@ def quote(symbol):
         "last": last, "chg": last - prev, "pct": (last / prev - 1) * 100,
         "high": bar["h"], "low": bar["l"], "volume": bar["v"],
         "date": bar["t"][:10], "spark": closes[-22:], "at": time.time(),
+        "currency": meta.get("currency") or "", "name": meta.get("longName") or meta.get("shortName") or "",
     }
 
 
@@ -279,6 +287,18 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 cache = {}
 
 
+@app.middleware("http")
+async def same_origin_writes(request: Request, call_next):
+    """Only this page may change the portfolio. Another site open in the same browser
+    could otherwise send a request here, since the host check passes for 127.0.0.1."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin, site = request.headers.get("origin"), request.headers.get("sec-fetch-site")
+        if (origin is not None and origin.split("://")[-1] != request.headers.get("host")) or \
+                site not in (None, "same-origin", "none"):
+            return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+    return await call_next(request)
+
+
 def cached(key, ttl, fn):
     hit = cache.get(key)
     if hit and time.time() - hit[0] < ttl:
@@ -416,6 +436,209 @@ def api_research(symbol: str):
         return result
 
     return cached(("research", symbol), 900, load)
+
+
+# --- portfolio ---------------------------------------------------------------
+
+book = Book(os.environ.get("PORTFOLIO_FILE") or HERE / "portfolio.json")
+
+
+@app.get("/portfolio")
+def portfolio_page():
+    return FileResponse(HERE / "portfolio.html", headers={"Cache-Control": "no-store"})
+
+
+def epoch(day):
+    return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
+
+
+def daily_closes(symbol, start):
+    """[(YYYY-MM-DD, close)] from start to today, oldest first."""
+    def load():
+        _, bars = chart(symbol, interval="1d", period1=epoch(start), period2=int(time.time()))
+        return [(bar["t"][:10], bar["c"]) for bar in bars]
+    return cached(("closes", symbol, start.isoformat()), 6 * 3600, load)
+
+
+def fx_pair(iso, base, fetch):
+    """fetch(Yahoo FX symbol) for the iso/base pair, or for base/iso if Yahoo has no
+    direct pair. Returns (result, inverted): inverted results need 1/x."""
+    try:
+        return fetch(f"{iso}{base}=X"), False
+    except Exception:
+        return fetch(f"{base}{iso}=X"), True
+
+
+def fx_rates(isos, base, starts):
+    """Today's rate per currency, and the daily history from starts[iso] when given."""
+    def one(iso):
+        if iso == base:
+            return iso, 1.0, None, None
+        try:
+            last, inverse = fx_pair(iso, base, lambda s: cached(("q", s), 60, lambda: quote(s))["last"])
+            now = 1 / last if inverse else last
+        except Exception:
+            return iso, None, None, f"no {base} rate for {iso}"
+        if iso not in starts:
+            return iso, now, None, None
+        try:
+            series, inverse = fx_pair(iso, base, lambda s: daily_closes(s, starts[iso]))
+            return iso, now, [(d, 1 / c if inverse else c) for d, c in series if c], None
+        except Exception:
+            return iso, now, None, f"no {iso} rate history: today's rate used for the cost"
+
+    return list(pool.map(one, isos))
+
+
+@app.get("/api/portfolio")
+def api_portfolio(base: str = "AUD"):
+    base = base.upper()
+    if not CURRENCY_RE.match(base):
+        raise HTTPException(400, "bad currency")
+    try:
+        lots = book.lots()
+    except BookError as exc:
+        raise HTTPException(500, str(exc))
+    errors = []
+
+    def one(symbol):
+        try:
+            return symbol, cached(("q", symbol), 30, lambda: quote(symbol))
+        except Exception:
+            return symbol, None
+
+    quotes = {s: q for s, q in pool.map(one, sorted({lot["symbol"] for lot in lots})) if q}
+    # Purchase-date rates for dated lots in a foreign currency. History starts at the
+    # January before the earliest date, so a new lot rarely needs a new download.
+    starts = {}
+    for lot in lots:
+        q = quotes.get(lot["symbol"])
+        iso = money(q["currency"])[0] if q else None
+        if lot["date"] and iso and iso != base:
+            first = date(int(lot["date"][:4]), 1, 1) - timedelta(days=10)
+            starts[iso] = min(starts.get(iso, first), first)
+    isos = sorted({money(q["currency"])[0] for q in quotes.values() if q.get("currency")})
+    fx_now, history_by_iso = {}, {}
+    for iso, now, series, error in fx_rates(isos, base, starts):
+        if now is not None:
+            fx_now[iso] = now
+        if series:
+            history_by_iso[iso] = series
+        if error:
+            errors.append(error)
+    fx_buy = {}
+    for lot in lots:
+        q = quotes.get(lot["symbol"])
+        series = history_by_iso.get(money(q["currency"])[0]) if q else None
+        if series and lot["date"]:
+            fx_buy[lot["id"]] = close_on(series, lot["date"])
+
+    result = portfolio_value(lots, quotes, fx_now, fx_buy, base)
+    missing = [s for s in result["totals"]["unpriced"] if s not in quotes]
+    if missing:
+        errors.insert(0, "no price for " + ", ".join(missing))
+    return {**result, "errors": errors, "now": time.time()}
+
+
+@app.get("/api/lookup")
+def api_lookup(symbol: str, day: str = ""):
+    """Name, currency and a closing price: on or before day when given, else the latest."""
+    symbol = check(symbol)
+    try:
+        day = parse_day(day) if day else None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+    def load():
+        if day:
+            when = datetime.fromisoformat(day).date()
+            meta, bars = chart(symbol, interval="1d", period1=epoch(when - timedelta(days=10)),
+                               period2=epoch(when + timedelta(days=1)))
+            bars = [bar for bar in bars if bar["t"][:10] <= day]
+            if not bars:
+                raise LookupError
+        else:
+            meta, bars = chart(symbol, interval="1d", range="5d")
+        return {"symbol": symbol, "name": meta.get("longName") or meta.get("shortName") or "",
+                "exchange": meta.get("fullExchangeName") or meta.get("exchangeName") or "",
+                "currency": meta.get("currency") or "", "close": bars[-1]["c"], "date": bars[-1]["t"][:10]}
+
+    try:
+        return cached(("lookup", symbol, day), 3600 if day else 60, load)
+    except LookupError:
+        raise HTTPException(404, f"no price for {symbol} on or before {day}")
+    except Exception:
+        raise HTTPException(404, f"Yahoo Finance has no data for {symbol}")
+
+
+class LotIn(BaseModel):
+    symbol: str = Field(max_length=20)
+    quantity: float | None = None
+    price: float | None = None
+    date: str | None = Field(default=None, max_length=20)
+    fees: float | None = None
+    note: str | None = Field(default=None, max_length=400)
+
+
+def lot_from(body):
+    try:
+        return clean_lot(**body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+def edit_book(fn, *args):
+    try:
+        return fn(*args)
+    except BookError as exc:
+        raise HTTPException(500, str(exc))
+    except KeyError:
+        raise HTTPException(404, "that lot no longer exists")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/portfolio/lots")
+def api_add_lot(body: LotIn):
+    return edit_book(book.add, [lot_from(body)])[0]
+
+
+@app.put("/api/portfolio/lots/{lot_id}")
+def api_update_lot(lot_id: str, body: LotIn):
+    return edit_book(book.update, lot_id, lot_from(body))
+
+
+@app.delete("/api/portfolio/lots/{lot_id}")
+def api_delete_lot(lot_id: str):
+    edit_book(book.delete, lot_id)
+    return {"ok": True}
+
+
+class ImportIn(BaseModel):
+    csv: str = Field(max_length=5_000_000)
+    replace: bool = False
+
+
+@app.post("/api/portfolio/import")
+def api_import(body: ImportIn):
+    try:
+        lots, skipped, warnings = parse_csv(body.csv)
+    except ValueError as exc:
+        raise HTTPException(400, f"Couldn't read the file: {exc}.")
+    # A file with nothing usable never empties the portfolio, even with replace.
+    added = edit_book(book.add, lots, body.replace) if lots else []
+    return {"added": len(added), "replaced": body.replace and bool(lots), "skipped": skipped, "warnings": warnings}
+
+
+@app.get("/api/portfolio/export")
+def api_export():
+    try:
+        lots = book.lots()
+    except BookError as exc:
+        raise HTTPException(500, str(exc))
+    return Response(to_csv(lots), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="portfolio-{date.today().isoformat()}.csv"',
+        "Cache-Control": "no-store"})
 
 
 if __name__ == "__main__":

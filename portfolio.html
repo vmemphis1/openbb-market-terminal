@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio · Market Terminal</title>
+<style>
+:root{--bg:#000;--panel:#0a0a0a;--line:#262626;--text:#d8d8d8;--dim:#7a7a7a;--amber:#ffa028;--up:#22d36b;--down:#ff4d4d;--blue:#4aa8ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:12px/1.35 Menlo,Consolas,monospace;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;gap:12px;align-items:center;padding:5px 8px;border-bottom:2px solid var(--amber)}
+header b{color:var(--amber)}
+header>b,nav{flex:none;white-space:nowrap}
+nav{display:flex;gap:2px}
+nav a{color:var(--amber);text-decoration:none;border:1px solid #333;padding:1px 8px;font-size:11px;text-transform:uppercase}
+nav a:hover{border-color:var(--amber)}
+nav a.on{background:var(--amber);color:#000;border-color:var(--amber);font-weight:700}
+#status{margin-left:auto;color:var(--dim);text-align:right}
+#clocks{color:var(--dim)} #clocks span{color:var(--text);margin-right:10px}
+main{flex:1;min-height:0;display:grid;gap:2px;padding:2px;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr)}
+.col{display:flex;flex-direction:column;gap:2px;min-height:0;min-width:0}
+section{background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+h2{font-size:11px;color:#000;background:var(--amber);padding:2px 6px;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase;min-height:19px}
+h2 button,h2 select{background:#000;color:var(--amber);border:1px solid #000;font:inherit;font-size:11px;padding:0 6px;cursor:pointer}
+h2 button.on{background:var(--amber);color:#000;font-weight:700}
+h2 label{display:flex;gap:6px;align-items:center}
+.body{overflow:auto;flex:1;min-height:0}
+table{width:100%;border-collapse:collapse}
+td,th{padding:2px 6px;text-align:right;white-space:nowrap}
+th{color:var(--dim);font-weight:400;position:sticky;top:0;background:var(--panel);z-index:1}
+td:first-child,th:first-child{text-align:left;color:var(--amber)}
+.up{color:var(--up)} .down{color:var(--down)} .dim{color:var(--dim)}
+button,.btn{background:#111;color:var(--text);border:1px solid #333;font:inherit;font-size:11px;padding:1px 8px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,.btn:hover{border-color:var(--amber);color:var(--amber)}
+button.primary{background:var(--amber);color:#000;border-color:var(--amber);font-weight:700;padding:3px 12px}
+button.primary:hover{background:#ffb555;color:#000}
+[hidden]{display:none!important}
+
+.kpis{display:flex;flex-wrap:wrap;gap:1px;background:#161616}
+.kpis>div{flex:1 1 170px;background:var(--panel);padding:6px 10px;min-width:0}
+.kpis i{display:block;color:var(--dim);font-style:normal}
+.kpis b{font-size:20px;font-weight:400}
+.kpis small{color:var(--dim);margin-left:6px}
+.kpis span{display:block;color:var(--dim)}
+.kpis .up{color:var(--up)} .kpis .down{color:var(--down)}
+
+#holdings th[data-k]{cursor:pointer;user-select:none} #holdings th[data-k]:hover{color:var(--text)} #holdings th.sorted{color:var(--amber)}
+#holdings .l{text-align:left}
+#holdings .nm{max-width:240px;overflow:hidden;text-overflow:ellipsis;color:var(--dim);text-align:left}
+tr.h{cursor:pointer} tr.h:hover,tr.h:focus{background:#181818;outline:none}
+.tw{display:inline-block;width:14px;color:var(--dim)}
+tr.unpriced td{opacity:.5}
+tr.lot td{background:#050505;color:var(--dim)}
+tr.lot td:first-child{padding-left:20px;color:var(--dim)}
+tr.lot td.up{color:var(--up)} tr.lot td.down{color:var(--down)}
+tr.lot button{margin-left:3px;padding:0 6px}
+tr.act td{padding:3px 6px 6px 20px;text-align:left}
+tr.act button{margin:0 4px 0 0}
+tfoot td{border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--panel);padding:4px 6px}
+td.empty{padding:24px 10px;color:var(--dim)!important;white-space:normal;text-align:left}
+
+form{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;padding:8px}
+form label{display:flex;flex-direction:column;gap:2px;color:var(--dim);min-width:0}
+form em{font-style:normal;color:var(--amber)}
+input{background:#111;border:1px solid #444;color:var(--text);font:inherit;padding:4px 6px;width:100%;min-width:0}
+input:focus{outline:none;border-color:var(--amber)}
+input[name=symbol]{text-transform:uppercase;color:var(--amber)}
+input::placeholder{color:#555;text-transform:none}
+input[type=date]{color-scheme:dark}
+.wide{grid-column:1/-1}
+.actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#lookup{min-height:32px;color:var(--dim)} #lookup b{color:var(--text);font-weight:400} #lookup button{margin-left:6px;padding:0 6px}
+.msg.err{color:var(--down)} .msg.ok{color:var(--up)}
+
+.bars{padding:6px 8px;display:flex;flex-direction:column;gap:3px}
+.bar{display:grid;grid-template-columns:84px minmax(0,1fr) 50px;align-items:center;gap:8px;padding:1px 0}
+.bar:hover{background:#151515}
+.bar .n{color:var(--amber);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .v{text-align:right}
+.bar i{display:block;height:10px;background:var(--blue);border-radius:0 4px 4px 0;min-width:2px}
+
+.pad{padding:8px;display:flex;flex-direction:column;gap:8px}
+.check{display:flex;gap:6px;align-items:center;color:var(--dim);cursor:pointer} .check input{width:auto;accent-color:var(--amber)}
+#importmsg ul{margin:4px 0 0 16px;color:var(--dim)}
+#tip{position:fixed;z-index:10;pointer-events:none;background:#111;border:1px solid #444;padding:4px 8px;white-space:pre-line;max-width:340px}
+@media(max-width:1000px){body{height:auto;overflow:auto}main{grid-template-columns:1fr}.col>section{flex:none!important}#s-holdings .body{max-height:70vh}#clocks{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <b>OPENBB TERMINAL</b>
+  <nav><a href="/">Markets</a><a href="/portfolio" class="on">Portfolio</a></nav>
+  <div id="clocks"></div>
+  <div id="status">loading…</div>
+</header>
+<main>
+  <div class="col">
+    <section id="s-summary" style="flex:none"><h2><span>Portfolio</span><label>Currency <select id="base" aria-label="Currency for totals"></select></label></h2><div class="kpis" id="kpis"></div></section>
+    <section id="s-holdings" style="flex:1"><h2><span>Holdings</span><button id="expand" type="button">Expand all</button></h2><div class="body"><table id="holdings"></table></div></section>
+  </div>
+  <div class="col">
+    <section id="s-add" style="flex:none"><h2><span id="formtitle">Add holding</span></h2>
+      <form id="lotform" autocomplete="off" novalidate>
+        <label>Symbol<input name="symbol" placeholder="AAPL, BHP.AX, BTC-USD" spellcheck="false" maxlength="15"></label>
+        <label>Quantity<input name="quantity" type="number" step="any" min="0" inputmode="decimal"></label>
+        <label><span>Buy price <em class="ccy-hint"></em></span><input name="price" type="number" step="any" min="0" inputmode="decimal"></label>
+        <label>Date bought<input name="date" type="date"></label>
+        <label><span>Fees <em class="ccy-hint"></em></span><input name="fees" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
+        <label>Note<input name="note" maxlength="200"></label>
+        <div id="lookup" class="wide"></div>
+        <div class="wide actions"><button type="submit" class="primary" id="submit">Add holding</button><button type="button" id="cancel" hidden>Cancel</button><span id="formmsg" class="msg" role="status"></span></div>
+      </form>
+    </section>
+    <section id="s-alloc" style="flex:1"><h2><span>Allocation</span><span id="alloctabs"></span></h2><div class="body"><div class="bars" id="alloc"></div></div></section>
+    <section id="s-import" style="flex:none"><h2><span>Import and export</span></h2>
+      <div class="pad">
+        <p class="dim">Import the CSV from a Yahoo Finance portfolio's Export button, or any CSV with Symbol, Quantity and Purchase Price columns.</p>
+        <label class="check"><input type="checkbox" id="replace"> Replace current holdings</label>
+        <div class="actions"><button type="button" id="importbtn" class="primary">Import CSV</button><a class="btn" href="/api/portfolio/export" download>Export CSV</a><input type="file" id="file" accept=".csv,text/csv,text/plain" hidden></div>
+        <div id="importmsg" class="msg" role="status"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="tip" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {get(k,d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const dp = v => Math.abs(v) < 10 ? 4 : 2;
+const fmt = (v,d) => v == null ? "—" : v.toLocaleString("en-US",{minimumFractionDigits:d ?? dp(v),maximumFractionDigits:d ?? dp(v)});
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const sign = (v,d) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v,d);
+const pc = v => v == null ? "—" : sign(v,2) + "%";
+const qty = v => v.toLocaleString("en-US",{maximumFractionDigits:8});
+const day = d => d ? new Date(d + "T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}) : "";
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const ccyName = c => ({GBp:"GBp (pence)", GBX:"GBX (pence)", ZAc:"ZAc (cents)", ILA:"ILA (agorot)"})[c] || c;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$/;
+const BASES = ["AUD","USD","EUR","GBP","NZD","CAD","JPY","CHF","HKD","SGD"];
+
+let P = null, base = store.get("pf-base","AUD"), sortBy = store.get("pf-sort",{k:"value_base",d:-1});
+let open = new Set(store.get("pf-open",[])), allocTab = store.get("pf-alloc","HOLD"), editing = null, lookupSeq = 0;
+const form = $("lotform");
+
+async function api(path, opts){
+  const init = opts ? {method: opts.method, headers: opts.body ? {"Content-Type":"application/json"} : {}, body: opts.body && JSON.stringify(opts.body)} : undefined;
+  const r = await fetch(path, init), data = await r.json().catch(() => ({}));
+  if(!r.ok){ const d = data.detail; throw new Error(typeof d === "string" ? d : d?.[0]?.msg || `request failed (${r.status})`); }
+  return data;
+}
+
+async function load(){
+  try{ P = await api(`/api/portfolio?base=${encodeURIComponent(base)}`); render(); }
+  catch(e){ $("status").innerHTML = `<span class="down">● ${esc(P ? "showing old prices: " : "")}${esc(e.message)}</span>`; }
+}
+
+function render(){
+  if(!P) return;
+  renderSummary(); renderHoldings(); renderAlloc();
+  const errs = P.errors.join(" | ");
+  $("status").innerHTML = `<span class="up">●</span> prices at ${new Date(P.now*1000).toLocaleTimeString("en-GB")}` +
+    (errs ? `<br><span class="down" title="${esc(errs)}">${esc(errs.length > 140 ? errs.slice(0,140) + "…" : errs)}</span>` : "");
+}
+
+function renderSummary(){
+  const t = P.totals, B = P.base, n = P.holdings.length, none = !n;
+  const tile = (label, val, sub, c, tip) => `<div${tip ? ` data-tip="${esc(tip)}"` : ""}><i>${label}</i><b class="${c || ""}">${none ? "—" : val}</b>${none ? "" : `<small>${esc(B)}</small>`}<span class="${c || ""}">${none ? "&nbsp;" : sub || "&nbsp;"}</span></div>`;
+  $("kpis").innerHTML =
+    tile("Value", fmt(t.value,2), `${plural(n,"holding")} · ${plural(t.lots,"lot")}`) +
+    tile("Cost", fmt(t.cost,2), "", "", "What you paid, including fees. Foreign purchases are converted at the exchange rate on the day you bought.") +
+    tile("P&amp;L", sign(t.pnl,2), pc(t.pnl_pct), cls(t.pnl)) +
+    tile("Today", sign(t.day,2), pc(t.day_pct), cls(t.day), "Change since the previous close") +
+    (t.foreign ? tile("Currency effect", sign(t.fx_effect,2), "", cls(t.fx_effect),
+      `Part of the P&L that comes from exchange rate moves since each purchase. Lots without a purchase date count none.`) : "");
+}
+
+const COLS = [["symbol","Symbol"],["name","Name"],["currency","Ccy"],["quantity","Qty"],["avg_cost","Avg cost"],["last","Last"],
+  ["pct","Day %"],["value_base","Value"],["pnl_base","P&L"],["pnl_pct_base","P&L %"],["weight","Weight"]];
+const TEXT_COLS = new Set(["symbol","name","currency"]);
+
+function sorted(list){
+  const {k, d} = sortBy;
+  return [...list].sort((a,b) => {
+    const x = a[k], y = b[k];
+    if(x == null || y == null) return (x == null) - (y == null);
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * d;
+  });
+}
+
+function pnlTip(x, h){
+  if(x.pnl_base == null || h.iso === P.base) return "";
+  return [`From the price: ${sign(x.pnl_base - x.fx_effect,2)} ${P.base}`, `From the exchange rate: ${sign(x.fx_effect,2)} ${P.base}`,
+    `In ${h.currency}: ${sign(x.pnl,2)} (${pc(x.pnl_pct)})`].join("\n");
+}
+
+function holdingRow(h){
+  const o = open.has(h.symbol), tip = pnlTip(h, h);
+  return `<tr class="h${h.priced ? "" : " unpriced"}" data-h="${esc(h.symbol)}" tabindex="0" aria-expanded="${o}"${h.priced ? "" : ` data-tip="No price from Yahoo Finance for ${esc(h.symbol)}"`}>` +
+    `<td><span class="tw">${o ? "▾" : "▸"}</span>${esc(h.symbol)}</td><td class="nm" title="${esc(h.name)}">${esc(h.name)}</td><td class="l">${esc(h.currency)}</td>` +
+    `<td>${qty(h.quantity)}</td><td>${fmt(h.avg_cost)}</td><td>${fmt(h.last)}</td><td class="${cls(h.pct)}">${pc(h.pct)}</td>` +
+    `<td>${fmt(h.value_base,2)}</td><td class="${cls(h.pnl_base)}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${sign(h.pnl_base,2)}</td>` +
+    `<td class="${cls(h.pnl_pct_base)}">${pc(h.pnl_pct_base)}</td><td>${h.weight == null ? "—" : fmt(h.weight,1) + "%"}</td></tr>`;
+}
+
+function lotRows(h){
+  const foreign = h.iso && h.iso !== P.base;
+  return h.lots.map(l => {
+    const extra = [l.fees ? `fees ${fmt(l.fees,2)}` : "", l.note].filter(Boolean).join(" · ");
+    const info = [`Bought ${qty(l.quantity)} at ${fmt(l.price)} ${h.currency}` + (l.fees ? ` plus ${fmt(l.fees,2)} fees` : "") + (l.date ? ` on ${day(l.date)}` : ""),
+      foreign && l.fx_buy ? (l.date ? `${P.base} per ${h.iso}: ${fmt(l.fx_buy,4)} then, ${fmt(h.fx_now,4)} now` : `No purchase date, so today's exchange rate is used for the cost`) : ""].filter(Boolean).join("\n");
+    const tip = pnlTip(l, h);
+    return `<tr class="lot"><td data-tip="${esc(info)}">${l.date ? day(l.date) : "no date"}</td><td class="nm" title="${esc(extra)}">${esc(extra)}</td><td></td>` +
+      `<td>${qty(l.quantity)}</td><td>${fmt(l.price)}</td><td></td><td></td><td>${fmt(l.value_base,2)}</td>` +
+      `<td class="${cls(l.pnl_base)}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${sign(l.pnl_base,2)}</td><td class="${cls(l.pnl_pct_base)}">${pc(l.pnl_pct_base)}</td>` +
+      `<td><button type="button" data-edit="${esc(l.id)}">Edit</button><button type="button" data-del="${esc(l.id)}">Delete</button></td></tr>`;
+  }).join("") + `<tr class="lot act"><td colspan="11"><button type="button" data-addlot="${esc(h.symbol)}">Add lot</button><button type="button" data-chart="${esc(h.symbol)}">Open chart</button></td></tr>`;
+}
+
+function renderHoldings(){
+  const B = P.base;
+  const head = `<thead><tr>${COLS.map(([k,n]) => `<th data-k="${k}" class="${TEXT_COLS.has(k) ? "l" : ""}${sortBy.k === k ? " sorted" : ""}">` +
+    `${esc(n)}${["value_base","pnl_base"].includes(k) ? " " + esc(B) : ""}${sortBy.k === k ? (sortBy.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>`;
+  $("expand").hidden = !P.holdings.length;
+  if(!P.holdings.length){
+    $("holdings").innerHTML = head + `<tbody><tr><td colspan="11" class="empty">No holdings yet. Add one with the form, or import a CSV exported from Yahoo Finance.</td></tr></tbody>`;
+    return;
+  }
+  const t = P.totals;
+  $("holdings").innerHTML = head + `<tbody>${sorted(P.holdings).map(h => holdingRow(h) + (open.has(h.symbol) ? lotRows(h) : "")).join("")}</tbody>` +
+    `<tfoot><tr><td>Total</td><td colspan="6"></td><td>${fmt(t.value,2)}</td><td class="${cls(t.pnl)}">${sign(t.pnl,2)}</td><td class="${cls(t.pnl_pct)}">${pc(t.pnl_pct)}</td><td></td></tr></tfoot>`;
+  $("expand").textContent = P.holdings.every(h => open.has(h.symbol)) ? "Collapse all" : "Expand all";
+}
+
+function renderAlloc(){
+  $("alloctabs").innerHTML = [["HOLD","Holdings"],["CCY","Currency"]].map(([k,n]) => `<button type="button" data-a="${k}" class="${allocTab === k ? "on" : ""}">${n}</button>`).join("");
+  const B = P.base;
+  const items = allocTab === "CCY"
+    ? P.currencies.map(c => ({n: c.currency, w: c.weight, tip: `${c.currency}\n${fmt(c.weight,1)}% · ${fmt(c.value,2)} ${B}`}))
+    : P.holdings.filter(h => h.priced).sort((a,b) => b.value_base - a.value_base).map(h => ({n: h.symbol, w: h.weight,
+        tip: `${h.symbol}${h.name ? " · " + h.name : ""}\n${fmt(h.weight,1)}% · ${fmt(h.value_base,2)} ${B}\nP&L ${sign(h.pnl_base,2)} ${B} (${pc(h.pnl_pct_base)})`}));
+  if(!items.length){ $("alloc").innerHTML = `<p class="dim">${P.holdings.length ? "Waiting for prices." : "Add holdings to see how the portfolio is split."}</p>`; return; }
+  const max = Math.max(...items.map(i => i.w || 0)) || 1;
+  $("alloc").innerHTML = items.map(i => `<div class="bar" data-tip="${esc(i.tip)}"><span class="n">${esc(i.n)}</span>` +
+    `<span><i style="width:${((i.w || 0)/max*100).toFixed(2)}%"></i></span><span class="v">${i.w == null ? "—" : fmt(i.w,1) + "%"}</span></div>`).join("");
+}
+
+function saveOpen(){ store.set("pf-open", [...open]); }
+function toggle(sym){ open.has(sym) ? open.delete(sym) : open.add(sym); saveOpen(); renderHoldings(); }
+function findLot(id){ for(const h of P?.holdings || []) for(const l of h.lots) if(l.id === id) return l; }
+
+// --- add / edit form ---
+let msgTimer = 0;
+function msg(text, err){
+  clearTimeout(msgTimer);
+  $("formmsg").textContent = text; $("formmsg").className = "msg " + (err ? "err" : "ok");
+  if(text && !err) msgTimer = setTimeout(() => $("formmsg").textContent = "", 5000);
+}
+function hints(currency){ document.querySelectorAll(".ccy-hint").forEach(e => e.textContent = currency ? ccyName(currency) : ""); }
+function resetForm(){
+  editing = null; form.reset(); hints(""); $("lookup").innerHTML = "";
+  $("formtitle").textContent = "Add holding"; $("submit").textContent = "Add holding"; $("cancel").hidden = true;
+}
+function startEdit(id){
+  const l = findLot(id); if(!l) return;
+  resetForm(); editing = l;
+  for(const k of ["symbol","quantity","price","date","note"]) form[k].value = l[k] ?? "";
+  form.fees.value = l.fees || "";
+  $("formtitle").textContent = `Edit ${l.symbol} lot`; $("submit").textContent = "Save changes"; $("cancel").hidden = false; msg("");
+  lookup(); $("s-add").scrollIntoView({block:"nearest"}); form.quantity.focus();
+}
+function startAdd(sym){
+  resetForm(); form.symbol.value = sym; msg(""); lookup();
+  $("s-add").scrollIntoView({block:"nearest"}); form.quantity.focus();
+}
+
+async function lookup(){
+  const sym = form.symbol.value.trim().toUpperCase(), d = form.date.value, seq = ++lookupSeq;
+  if(!SYMBOL.test(sym)){ $("lookup").innerHTML = ""; hints(""); return; }
+  $("lookup").innerHTML = `Looking up ${esc(sym)}…`;
+  try{
+    const r = await api(`/api/lookup?symbol=${encodeURIComponent(sym)}${d ? `&day=${d}` : ""}`);
+    if(seq !== lookupSeq) return;
+    hints(r.currency);
+    $("lookup").innerHTML = `<div><b>${esc(r.name || sym)}</b>${r.exchange ? ` · ${esc(r.exchange)}` : ""} · ${esc(ccyName(r.currency))}</div>` +
+      `<div>${d ? `Close on ${day(r.date)}` : `Last price, ${day(r.date)}`}: ${fmt(r.close)}<button type="button" data-use="${Number(r.close.toPrecision(8))}">Use this price</button></div>`;
+  }catch(e){
+    if(seq !== lookupSeq) return;
+    hints("");
+    $("lookup").innerHTML = `<span class="down">${esc(cap(e.message))}.</span> ASX shares end in .AX, for example BHP.AX.`;
+  }
+}
+form.symbol.addEventListener("change", lookup);
+form.date.addEventListener("change", lookup);
+form.date.max = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+$("cancel").addEventListener("click", () => { resetForm(); msg(""); });
+form.addEventListener("keydown", e => { if(e.key === "Escape" && editing){ resetForm(); msg(""); } });
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const num = v => v.trim() === "" ? null : Number(v), sym = form.symbol.value.trim().toUpperCase();
+  const body = {symbol: sym, quantity: num(form.quantity.value), price: num(form.price.value), date: form.date.value || null,
+                fees: num(form.fees.value), note: form.note.value};
+  if(!SYMBOL.test(sym)) return msg("Enter a Yahoo symbol, for example AAPL or BHP.AX.", true);
+  if(!(body.quantity > 0)) return msg("Enter how many units you bought.", true);
+  if(body.price == null || !(body.price >= 0)) return msg("Enter the price you paid per unit.", true);
+  const was = editing;
+  $("submit").disabled = true;
+  try{
+    if(was) await api(`/api/portfolio/lots/${encodeURIComponent(was.id)}`, {method:"PUT", body});
+    else await api("/api/portfolio/lots", {method:"POST", body});
+  }catch(err){ return msg(cap(err.message) + ".", true); }
+  finally{ $("submit").disabled = false; }
+  resetForm();
+  msg(was ? `Saved ${sym}.` : `Added ${qty(body.quantity)} ${sym}.`);
+  await load();
+});
+
+async function remove(id){
+  const l = findLot(id); if(!l) return;
+  if(!confirm(`Delete the lot of ${qty(l.quantity)} ${l.symbol}${l.date ? ` bought ${day(l.date)}` : ""}?`)) return;
+  try{ await api(`/api/portfolio/lots/${encodeURIComponent(id)}`, {method:"DELETE"}); }
+  catch(e){ alert(cap(e.message) + "."); }
+  if(editing?.id === id) resetForm();
+  load();
+}
+
+// --- import / export ---
+$("importbtn").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0], out = $("importmsg"); $("file").value = "";
+  if(!file) return;
+  const show = (html, err) => { out.innerHTML = html; out.className = "msg " + (err ? "err" : "ok"); };
+  if(file.size > 5e6) return show("That file is too large for a portfolio export.", true);
+  const replace = $("replace").checked;
+  if(replace && P?.totals.lots && !confirm(`Replace all ${plural(P.totals.lots,"current lot")} with the holdings in ${file.name}?`)) return;
+  show(`<span class="dim">Importing ${esc(file.name)}…</span>`);
+  let r;
+  try{ r = await api("/api/portfolio/import", {method:"POST", body:{csv: await file.text(), replace}}); }
+  catch(e){ return show(esc(e.message), true); }
+  const list = (items, title) => items.length ? `<div class="dim">${title}</div><ul>${items.slice(0,8).map(i =>
+    `<li>Line ${i.line}${i.symbol ? ` (${esc(i.symbol)})` : ""}: ${esc(i.reason)}</li>`).join("")}${items.length > 8 ? `<li>and ${items.length - 8} more</li>` : ""}</ul>` : "";
+  show((r.added ? `Imported ${plural(r.added,"lot")} from ${esc(file.name)}${r.replaced ? ", replacing the previous holdings" : ""}.`
+                : `<span class="down">No holdings found in ${esc(file.name)}.</span>`) +
+       list(r.skipped, `Skipped ${plural(r.skipped.length,"row")}:`) + list(r.warnings, `Imported with changes:`), false);
+  $("replace").checked = false;
+  load();
+});
+
+// --- clicks, keys and the tooltip ---
+document.addEventListener("click", e => {
+  const t = e.target, on = sel => t.closest(sel);
+  let el;
+  if((el = on("[data-edit]"))) startEdit(el.dataset.edit);
+  else if((el = on("[data-del]"))) remove(el.dataset.del);
+  else if((el = on("[data-addlot]"))) startAdd(el.dataset.addlot);
+  else if((el = on("[data-chart]"))){ store.set("symbol", el.dataset.chart); location.href = "/"; }
+  else if((el = on("[data-use]"))){ form.price.value = el.dataset.use; form.price.focus(); }
+  else if((el = on("[data-a]"))){ allocTab = el.dataset.a; store.set("pf-alloc", allocTab); renderAlloc(); }
+  else if((el = on("th[data-k]"))){
+    const k = el.dataset.k;
+    sortBy = sortBy.k === k ? {k, d: -sortBy.d} : {k, d: TEXT_COLS.has(k) ? 1 : -1};
+    store.set("pf-sort", sortBy); renderHoldings();
+  }
+  else if((el = on("tr.h"))) toggle(el.dataset.h);
+});
+$("holdings").addEventListener("keydown", e => {
+  const row = e.target.closest("tr.h");
+  if(row && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); toggle(row.dataset.h); document.querySelector(`tr.h[data-h="${CSS.escape(row.dataset.h)}"]`)?.focus(); }
+});
+$("expand").addEventListener("click", () => {
+  const all = P.holdings.every(h => open.has(h.symbol));
+  open = new Set(all ? [] : P.holdings.map(h => h.symbol)); saveOpen(); renderHoldings();
+});
+$("base").innerHTML = [...new Set([...BASES, base])].map(c => `<option${c === base ? " selected" : ""}>${c}</option>`).join("");
+$("base").addEventListener("change", e => { base = e.target.value; store.set("pf-base", base); $("status").textContent = "loading…"; load(); });
+{
+  const tip = $("tip");
+  const place = e => {
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + 14, y = e.clientY + 16;
+    if(x + r.width > innerWidth - 4) x = e.clientX - r.width - 10;
+    if(y + r.height > innerHeight - 4) y = e.clientY - r.height - 10;
+    tip.style.left = Math.max(4, x) + "px"; tip.style.top = Math.max(4, y) + "px";
+  };
+  document.addEventListener("mouseover", e => {
+    const t = e.target.closest("[data-tip]");
+    if(!t || !t.dataset.tip){ tip.hidden = true; return; }
+    tip.textContent = t.dataset.tip; tip.hidden = false; place(e);
+  });
+  document.addEventListener("mousemove", e => { if(!tip.hidden) place(e); });
+  document.addEventListener("mouseout", e => { if(!e.relatedTarget) tip.hidden = true; });
+  document.addEventListener("scroll", () => tip.hidden = true, true);
+}
+
+function clocks(){
+  $("clocks").innerHTML = [["NY","America/New_York"],["LON","Europe/London"],["TYO","Asia/Tokyo"],["SYD","Australia/Sydney"]]
+    .map(([n,z]) => `${n} <span>${new Date().toLocaleTimeString("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>`).join("");
+}
+setInterval(clocks, 1000); clocks();
+load();
+setInterval(load, 30000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden) load(); });
+</script>
+</body>
+</html>
