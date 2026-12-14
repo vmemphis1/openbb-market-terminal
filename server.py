@@ -196,17 +196,54 @@ def text(value):
     return "" if value.lower() in ("nan", "nat", "none", "<na>") else value
 
 
+NASDAQ_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Origin": "https://www.nasdaq.com",
+    "Referer": "https://www.nasdaq.com/",
+}
+
+
+def nasdaq_num(value):
+    s = text(value).strip().replace("$", "").replace(",", "").replace("(", "-").replace(")", "")
+    return num(s)
+
+
 def refresh_earnings():
-    df = obb.equity.calendar.earnings(
-        start_date=date.today(), end_date=date.today() + timedelta(days=10), provider="nasdaq"
-    ).to_df()
-    rows = [{
-        "date": text(r.get("report_date"))[:10], "symbol": text(r.get("symbol")), "name": text(r.get("name")),
-        "eps": num(r.get("eps_consensus")), "prev": num(r.get("eps_previous")),
-        "when": text(r.get("reporting_time")), "cap": num(r.get("market_cap")),
-    } for r in df.to_dict("records")]
-    # Only companies above US$2B, so the list stays readable.
-    rows = [r for r in rows if r["cap"] and r["cap"] >= 2e9]
+    # OpenBB's Nasdaq provider hardcodes a 5s timeout, which api.nasdaq.com often exceeds.
+    days = [d.isoformat() for i in range(11) if (d := date.today() + timedelta(days=i)).weekday() < 5]
+
+    def one(day):
+        try:
+            with requests.Session(impersonate="chrome") as session:
+                response = session.get(
+                    "https://api.nasdaq.com/api/calendar/earnings",
+                    params={"date": day}, headers=NASDAQ_HEADERS, timeout=25,
+                )
+            response.raise_for_status()
+            body = response.json()
+            if (body.get("status") or {}).get("rCode") != 200:
+                return day, None
+            return day, ((body.get("data") or {}).get("rows")) or []
+        except Exception:
+            return day, None
+
+    rows, ok = [], 0
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        for day, items in ex.map(one, days):
+            if items is None:
+                continue
+            ok += 1
+            for r in items:
+                cap = nasdaq_num(r.get("marketCap"))
+                # Only companies above US$2B, so the list stays readable.
+                if cap and cap >= 2e9:
+                    rows.append({
+                        "date": day, "symbol": text(r.get("symbol")).strip(), "name": text(r.get("name")).strip(),
+                        "eps": nasdaq_num(r.get("epsForecast")), "prev": nasdaq_num(r.get("lastYearEPS")),
+                        "when": text(r.get("time")).replace("time-", ""), "cap": cap,
+                    })
+    if not ok:
+        raise RuntimeError("Nasdaq earnings calendar timed out")
     with lock:
         state["earnings"] = sorted(rows, key=lambda r: (r["date"], -r["cap"]))[:80]
 
@@ -274,15 +311,18 @@ def refresh_gas():
 def loop(name, every, fn):
     while True:
         started = time.time()
+        ok = False
         try:
             fn()
+            ok = True
             with lock:
                 state["updated"][name] = time.time()
                 state["errors"][name] = None
         except Exception as exc:
             with lock:
                 state["errors"][name] = redact(f"{type(exc).__name__}: {exc}")[:180]
-        time.sleep(max(5, every - (time.time() - started)))
+        wait = every if ok else min(every, 120)
+        time.sleep(max(5, wait - (time.time() - started)))
 
 
 app = FastAPI(docs_url=None, redoc_url=None)
