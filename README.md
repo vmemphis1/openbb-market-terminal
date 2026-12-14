@@ -13,6 +13,8 @@ It shows on one screen:
 - **Watchlist** and a 10-day **earnings calendar** (US companies over $2B)
 - A scrolling ticker tape and world clocks
 
+A second page, **Portfolio**, tracks what you own: add each purchase with the price you paid, and it shows the P&L for every holding and for the whole portfolio, in Australian dollars or another currency you choose. It can import a portfolio exported from Yahoo Finance.
+
 Not affiliated with or endorsed by OpenBB.
 
 ## Setup
@@ -56,6 +58,21 @@ All three keys are free and optional. Without them the board still runs on the s
 
 Your layout, watchlist, last charted symbol and chosen tab are saved in your browser's local storage, so each browser keeps its own.
 
+## Portfolio
+
+Open it with the **Portfolio** link at the top of the page, or go to http://127.0.0.1:8700/portfolio.
+
+- **Add a holding**: enter the Yahoo symbol, the quantity, the price you paid per unit and, ideally, the date you bought. After you type the symbol, the form shows the company name and the currency it trades in, which is the currency to enter the price in. **Use this price** fills in the closing price on the date you entered, or the latest price if you left the date empty. Fees are optional and count towards the cost.
+- **Several purchases of the same stock** are kept as separate lots and shown as one holding with an average cost. Click a holding to see its lots, and to edit or delete one.
+- **P&L** is shown in the currency picked at the top (Australian dollars to start with). For holdings in another currency, the cost is converted at the exchange rate on the day you bought and the value at today's rate, so the P&L includes currency moves. **Currency effect** shows how much of the P&L came from exchange rates, and hovering over a holding's P&L splits it into price and currency. A purchase without a date is converted at today's rate for both.
+- **Today** is the change since the previous close. The **Allocation** panel shows how the portfolio is split by holding or by currency.
+- **Import from Yahoo Finance**: open your portfolio on the Yahoo Finance website, choose **Export**, and import the downloaded CSV with **Import CSV**. Rows without a quantity or purchase price, such as watchlist-only rows, are skipped and listed. Other CSV files work too if they have Symbol, Quantity and Purchase Price columns (dates such as 15/03/2024 are read day first). Tick **Replace current holdings** to start over from the file instead of adding to what is there.
+- **Export CSV** downloads your holdings in the same layout as a Yahoo Finance export, as a backup or to move them elsewhere.
+
+Prices come from Yahoo Finance and refresh every 30 seconds while the page is open. London prices are in pence (GBp), as on Yahoo, so enter what you paid in pence too.
+
+Holdings are saved on your computer in `portfolio.json` next to `server.py`, not in the browser, so every browser sees the same portfolio. Each change keeps the previous version as `portfolio.json.bak`. Both files are in `.gitignore`. To keep the file somewhere else, set the `PORTFOLIO_FILE` environment variable to its path. Sales are not tracked: when you sell, edit or delete the lot.
+
 ## Customising
 
 Everything on screen is set near the top of `server.py`:
@@ -66,6 +83,8 @@ Everything on screen is set near the top of `server.py`:
 - `QUOTE_EVERY`, `NEWS_EVERY` and the other `*_EVERY` values: refresh intervals in seconds
 
 The port is 8700 by default. Set the `PORT` environment variable to change it.
+
+The portfolio calculations have tests, which you can run with `.venv/bin/python -m unittest test_portfolio`.
 
 ## Live prices
 

@@ -3,6 +3,11 @@ keys.env
 *.env
 !keys.env.example
 
+# Your portfolio holdings, and the backup and temporary copies made when saving
+portfolio.json
+portfolio.json.bak
+portfolio.json.tmp
+
 # Python
 __pycache__/
 *.pyc

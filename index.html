@@ -10,6 +10,11 @@
 body{background:var(--bg);color:var(--text);font:12px/1.35 Menlo,Consolas,monospace;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 header{display:flex;gap:12px;align-items:center;padding:5px 8px;border-bottom:2px solid var(--amber)}
 header b{color:var(--amber)}
+header>b,nav{flex:none;white-space:nowrap}
+nav{display:flex;gap:2px}
+nav a{color:var(--amber);text-decoration:none;border:1px solid #333;padding:1px 8px;font-size:11px;text-transform:uppercase}
+nav a:hover{border-color:var(--amber)}
+nav a.on{background:var(--amber);color:#000;border-color:var(--amber);font-weight:700}
 #cmd{background:#111;border:1px solid #444;color:var(--amber);font:inherit;padding:4px 8px;width:300px;text-transform:uppercase}
 #status{margin-left:auto;color:var(--dim);text-align:right}
 #clocks{color:var(--dim)} #clocks span{color:var(--text);margin-right:10px}
@@ -71,6 +76,7 @@ canvas{width:100%;display:block}
 <body>
 <header>
   <b>OPENBB TERMINAL</b>
+  <nav><a href="/" class="on">Markets</a><a href="/portfolio">Portfolio</a></nav>
   <input id="cmd" placeholder="TICKER + ENTER  (press /)" autocomplete="off" spellcheck="false">
   <div id="clocks"></div>
   <div id="status">connecting…</div>
