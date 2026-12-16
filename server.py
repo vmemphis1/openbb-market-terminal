@@ -3,13 +3,16 @@
 import json
 import math
 import os
+import re
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote as quote_url
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 import certifi
 
@@ -24,6 +27,8 @@ from openbb import obb
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from bars import (DAY, INTERVALS, binance_candles, binance_pair, clean, four_hours, local_day, midnight,
+                  offset, window_end)
 from live import KEYS, MACRO, redact, stream, transform
 from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
                        parse_day, to_csv)
@@ -77,34 +82,55 @@ def num(value):
     return value if math.isfinite(value) else None
 
 
-def chart(symbol, **params):
-    """(meta, price bars) straight from Yahoo's chart endpoint. params are Yahoo's:
+def session():
+    if not hasattr(local, "session"):
+        local.session = requests.Session(impersonate="chrome")
+    return local.session
+
+
+def yahoo(symbol, **params):
+    """(meta, rows) straight from Yahoo's chart endpoint, each row (unix time, open,
+    high, low, close, volume) with None where Yahoo has no value. params are Yahoo's:
     interval plus either range or period1 and period2 (unix seconds).
 
     OpenBB's yfinance provider makes several requests per call and does not run
     them in parallel, which is too slow for a live board. Everything else here
     goes through OpenBB.
     """
-    if not hasattr(local, "session"):
-        local.session = requests.Session(impersonate="chrome")
-    response = local.session.get(
+    response = session().get(
         f"https://query2.finance.yahoo.com/v8/finance/chart/{quote_url(symbol, safe='')}",
         params=params, timeout=15,
     )
+    try:
+        body = response.json()
+    except ValueError:
+        response.raise_for_status()
+        raise
+    error = (body.get("chart") or {}).get("error")
+    if error:  # for example a symbol Yahoo doesn't know, or intraday data it no longer keeps
+        raise LookupError(error.get("description") or error.get("code") or "Yahoo error")
     response.raise_for_status()
-    result = response.json()["chart"]["result"][0]
-    offset = result["meta"].get("gmtoffset", 0)
-    values = result["indicators"]["quote"][0]
+    result = body["chart"]["result"][0]
+    values = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+    columns = [values.get(k) or [] for k in ("open", "high", "low", "close", "volume")]
+    rows = [(stamp, *(num(col[i]) if i < len(col) else None for col in columns))
+            for i, stamp in enumerate(result.get("timestamp") or [])]
+    return result["meta"], rows
+
+
+def chart(symbol, **params):
+    """(meta, price bars) from Yahoo, each bar's time as exchange-local text."""
+    meta, rows = yahoo(symbol, **params)
+    offset = meta.get("gmtoffset", 0)
     bars = []
-    for i, stamp in enumerate(result.get("timestamp") or []):
-        o, h, l, c = (num(values[k][i]) for k in ("open", "high", "low", "close"))
+    for stamp, o, h, l, c, v in rows:
         if None in (o, h, l, c):
             continue
         when = datetime.fromtimestamp(stamp + offset, timezone.utc).strftime("%Y-%m-%d %H:%M")
-        bars.append({"t": when, "o": o, "h": h, "l": l, "c": c, "v": num(values["volume"][i]) or 0})
+        bars.append({"t": when, "o": o, "h": h, "l": l, "c": c, "v": v or 0})
     if not bars:
         raise ValueError("no bars")
-    return result["meta"], bars
+    return meta, bars
 
 
 def history(symbol, interval, span):
@@ -400,6 +426,205 @@ def api_chart(symbol: str, range: str = "1D"):
         return {"symbol": symbol, "range": range, "bars": cached(("chart", symbol, range), ttl, load)}
     except Exception as exc:
         raise HTTPException(502, f"no chart data for {symbol} ({type(exc).__name__})")
+
+
+# --- chart candles -------------------------------------------------------------
+
+class Recent:
+    """A cache that drops the least recently used entries, for windows of candles."""
+
+    def __init__(self, size):
+        self.items, self.size, self.lock = OrderedDict(), size, threading.Lock()
+
+    def get(self, key, ttl, fn):
+        with self.lock:
+            hit = self.items.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                self.items.move_to_end(key)
+                return hit[1]
+        value = fn()
+        with self.lock:
+            self.items[key] = (time.time(), value)
+            self.items.move_to_end(key)
+            while len(self.items) > self.size:
+                self.items.popitem(last=False)
+        return value
+
+
+windows = Recent(400)
+# Seconds before the newest candles of each interval are fetched again.
+FRESH = {"1m": 5, "5m": 15, "15m": 15, "1h": 30, "4h": 30, "1d": 60, "1wk": 300, "1mo": 300}
+BINANCE = "https://data-api.binance.vision/api/v3/klines"
+CURSOR = {"1s": re.compile(r"^\d{1,12}$"), "date": re.compile(r"^\d{4}-\d{2}-\d{2}$")}
+
+
+def exchange(symbol):
+    """Yahoo's facts about a symbol: its exchange's time zone, first trade date and so on."""
+    return windows.get(("meta", symbol), 6 * 3600, lambda: yahoo(symbol, interval="1d", range="5d")[0])
+
+
+def zone_of(meta):
+    try:
+        return ZoneInfo(meta.get("exchangeTimezoneName") or "UTC")
+    except Exception:
+        return ZoneInfo("UTC")
+
+
+def yahoo_window(symbol, interval, end, zone, today):
+    """Candles for the window of days that ends (exclusive) on the date end."""
+    yahoo_interval, days, kept, _ = INTERVALS[interval]
+    first, last = midnight(end - timedelta(days=days), zone), midnight(end, zone)
+    if kept:  # Yahoo refuses intraday data older than this
+        first = max(first, time.time() - kept * DAY + 3600)
+    if first >= last:
+        return []
+
+    def load():
+        meta, rows = yahoo(symbol, interval=yahoo_interval, period1=int(first),
+                           period2=int(min(last, time.time() + DAY)))
+        candles = clean(rows, meta, first, last, interval, zone)
+        return four_hours(candles) if interval == "4h" else candles
+
+    # Windows that ended before today never change.
+    ttl = 6 * 3600 if end <= today else FRESH[interval]
+    return windows.get(("window", symbol, interval, end.isoformat()), ttl, load)
+
+
+def yahoo_bars(symbol, interval, before, meta, zone):
+    """The newest window of candles that has any, or the first one with candles before
+    the cursor `before`. The cursor in the answer asks for the window before that."""
+    _, days, kept, _ = INTERVALS[interval]
+    today = datetime.now(zone).date()
+    first_trade = meta.get("firstTradeDate")
+    if kept:
+        oldest = today - timedelta(days=kept)
+    elif isinstance(first_trade, (int, float)):
+        oldest = local_day(first_trade + offset(first_trade, zone))
+    else:
+        oldest = date(1900, 1, 1)
+    end = date.fromisoformat(before) if before else window_end(today, days)
+    candles = []
+    for _ in range(10):  # skip windows without trading, such as a weekend of minutes
+        if end <= oldest:
+            break
+        candles = yahoo_window(symbol, interval, end, zone, today)
+        end -= timedelta(days=days)
+        if candles:
+            break
+    more = end > oldest
+    return {"bars": candles, "cursor": end.isoformat() if more else None, "more": more}
+
+
+def yahoo_since(symbol, interval, since, zone):
+    """Candles from chart time since on, to keep the newest candles up to date."""
+    yahoo_interval, _, kept, step = INTERVALS[interval]
+    now = time.time()
+    behind = now - (since - offset(now, zone))
+    if behind / step > 3000 or (kept and behind > min(kept * DAY - 3600, 7 * DAY)):
+        return {"reset": True}  # too far behind: the page loads the chart again
+    # Start a few candles early: Yahoo leaves out a candle still forming at period1.
+    start = since - offset(now, zone) - 3 * min(step, DAY)
+    if interval == "4h":  # four-hour candles are counted from the start of each day
+        start = midnight(local_day(since), zone) - 3600
+
+    def load():
+        meta, rows = yahoo(symbol, interval=yahoo_interval, period1=int(start), period2=int(now + DAY))
+        candles = clean(rows, meta, start, now + DAY, interval, zone)
+        if interval == "4h":
+            candles = four_hours(candles)
+        return [c for c in candles if c[0] >= since]
+
+    return {"bars": windows.get(("since", symbol, interval, since), FRESH[interval], load)}
+
+
+def binance(params):
+    response = session().get(BINANCE, params=params, timeout=10)
+    if response.status_code == 400:  # a pair Binance doesn't list
+        raise LookupError("unknown pair")
+    response.raise_for_status()
+    return response.json()
+
+
+def binance_symbol(symbol):
+    """The Binance pair to use for a crypto symbol's one-second candles, if it still trades."""
+    pair = binance_pair(symbol)
+    if not pair:
+        return None
+
+    def check():
+        try:
+            rows = binance({"symbol": pair, "interval": "1s", "limit": 1})
+        except LookupError:
+            return ""
+        return pair if rows and int(rows[-1][0]) / 1000 > time.time() - DAY else ""
+
+    try:
+        return windows.get(("pair", pair), DAY, check) or None
+    except Exception:  # Binance unreachable: fall back to the live trades
+        return None
+
+
+def second_bars(symbol, before, since, zone):
+    """One-second candles: from Binance for crypto, which keeps years of them, otherwise
+    built here from Finnhub's live trades since the server started watching the symbol."""
+    off = offset(time.time(), zone)
+    pair = binance_symbol(symbol)
+    if pair:
+        source = f"Binance {pair[:-4]}/USDT"
+        query = {"symbol": pair, "interval": "1s", "limit": 1000}
+        if since is not None:
+            start = since - off
+            if start < time.time() - 900:
+                return {"reset": True}
+            return {"bars": binance_candles(binance({**query, "startTime": start * 1000}), zone), "source": source}
+        if before:
+            rows = windows.get(("binance", pair, before), 6 * 3600,
+                               lambda: binance({**query, "endTime": int(before) * 1000 - 1}))
+        else:
+            rows = binance(query)
+        return {"bars": binance_candles(rows, zone), "cursor": str(int(rows[0][0]) // 1000) if rows else None,
+                "more": bool(rows), "source": source}
+    if not stream.streams(symbol):
+        note = ("1-second candles need a Finnhub key in keys.env, except for crypto." if stream.status == "no key"
+                else "1-second candles are available for crypto, US stocks and the main FX pairs.")
+        return {"bars": [], "cursor": None, "more": False, "note": note}
+
+    def shift(rows):
+        return [[t + off, *rest] for t, *rest in rows]
+
+    if since is not None:
+        return {"bars": shift(stream.candles(symbol, since=since - off)[0]), "source": "Finnhub live trades"}
+    rows, older = stream.candles(symbol, before=int(before) if before else None)
+    return {"bars": shift(rows), "cursor": str(rows[0][0]) if older else None, "more": older,
+            "source": "Finnhub live trades", "note": "" if rows else "Waiting for trades."}
+
+
+@app.get("/api/bars")
+def api_bars(symbol: str, interval: str = "1d", before: str = "", since: int | None = None):
+    """Candles for the chart. With no cursor, the newest ones; with before (the cursor
+    from the previous answer), older ones; with since (a chart time), the candles from
+    then on, so the page can keep the newest candles up to date.
+
+    Each candle is [chart time, open, high, low, close, volume], chart time being the
+    exchange's wall clock in seconds. off is the exchange's UTC offset right now."""
+    symbol = check(symbol)
+    if interval != "1s" and interval not in INTERVALS:
+        raise HTTPException(400, "bad interval")
+    if before and not CURSOR["1s" if interval == "1s" else "date"].match(before):
+        raise HTTPException(400, "bad cursor")
+    stream.watch(symbol)
+    try:
+        meta = exchange(symbol)
+        zone = zone_of(meta)
+        if interval == "1s":
+            result = second_bars(symbol, before, since, zone)
+        elif since is not None:
+            result = yahoo_since(symbol, interval, since, zone)
+        else:
+            result = yahoo_bars(symbol, interval, before, meta, zone)
+    except Exception as exc:
+        raise HTTPException(502, f"no chart data for {symbol} ({type(exc).__name__})")
+    return {"symbol": symbol, "interval": interval, "off": offset(time.time(), zone), **result}
 
 
 @app.get("/api/detail")

@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -15,6 +15,7 @@ NY = ZoneInfo("America/New_York")
 LIMIT = 50  # symbols on the Finnhub free plan
 RESERVE = 5  # slots kept free for the charted symbol and watchlist tickers
 US_TICKER = re.compile(r"^[A-Z]{1,5}$")
+SECONDS_KEPT = 3600  # one-second candles kept per symbol for the chart's 1s view
 
 
 def load_keys():
@@ -39,9 +40,26 @@ def redact(message):
     return message
 
 
+def add_trade(candles, second, price, volume):
+    """Add a trade to a symbol's one-second candles, each [unix second, o, h, l, c, volume]."""
+    if candles and candles[-1][0] == second:
+        last = candles[-1]
+        last[2], last[3], last[4], last[5] = max(last[2], price), min(last[3], price), price, last[5] + volume
+    elif not candles or second > candles[-1][0]:
+        candles.append([second, price, price, price, price, volume])
+    else:  # a late trade: Finnhub's batches can arrive slightly out of order
+        for candle in reversed(candles):
+            if candle[0] == second:
+                candle[2], candle[3], candle[5] = max(candle[2], price), min(candle[3], price), candle[5] + volume
+                break
+            if candle[0] < second:
+                break
+
+
 class Stream:
     def __init__(self):
         self.trades = {}  # symbol -> (price, unix seconds)
+        self.seconds = {}  # board symbol -> deque of one-second candles, oldest first
         self.base = []
         self.extra = OrderedDict()  # recently viewed symbols, oldest first
         self.alias = {}  # Finnhub symbol -> board symbol, for crypto and FX
@@ -65,11 +83,42 @@ class Stream:
             self.extra[symbol] = True
             self.extra.move_to_end(symbol)
             while len(self.extra) > LIMIT - len(self.base):
-                self.extra.popitem(last=False)
+                dropped, _ = self.extra.popitem(last=False)
+                self.seconds.pop(dropped, None)
 
     def wanted(self):
         with self.lock:
             return set(self.base) | set(self.extra)
+
+    def streams(self, symbol):
+        """Whether live trades come in for this board symbol, to build one-second candles."""
+        return self.status != "no key" and (symbol in self.wanted() or symbol in self.alias.values())
+
+    def candles(self, symbol, since=None, before=None, limit=900):
+        """One-second candles, oldest first: those from unix second since on, or else the
+        last limit before unix second before (or before now). Also returns whether older
+        candles are kept."""
+        with self.lock:
+            kept = self.seconds.get(symbol) or ()
+            if since is not None:
+                out = []
+                for candle in reversed(kept):
+                    if candle[0] < since:
+                        break
+                    out.append(list(candle))
+                return out[::-1], False
+            rows = [c for c in kept if before is None or c[0] < before]
+            return [list(c) for c in rows[-limit:]], len(rows) > limit
+
+    def record(self, symbol, price, second, volume):
+        with self.lock:
+            candles = self.seconds.get(symbol)
+            if candles is None:
+                # A trade can still arrive for a symbol just unsubscribed: don't keep it.
+                if symbol not in self.extra and symbol not in self.base and symbol not in self.alias.values():
+                    return
+                candles = self.seconds[symbol] = deque(maxlen=SECONDS_KEPT)
+            add_trade(candles, second, price, volume)
 
     def snapshot(self):
         """Latest trade per symbol, flagged if it falls in regular US hours.
@@ -92,8 +141,11 @@ class Stream:
             return
         for trade in message.get("data", []):
             symbol, price, stamp = trade.get("s"), trade.get("p"), trade.get("t", 0) / 1000
-            if symbol and price and stamp >= self.trades.get(symbol, (0, 0))[1]:
+            if not (symbol and price):
+                continue
+            if stamp >= self.trades.get(symbol, (0, 0))[1]:
                 self.trades[symbol] = (float(price), stamp)
+            self.record(self.alias.get(symbol, symbol), float(price), int(stamp), float(trade.get("v") or 0))
 
     async def _run(self):
         delay = 5

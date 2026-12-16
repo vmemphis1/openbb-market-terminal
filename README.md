@@ -6,7 +6,7 @@ It shows on one screen:
 
 - **World markets**: equity indices, FX, commodities and crypto, with day change and a one-month sparkline
 - **US large-cap movers**: the top and bottom of a 30-stock list
-- **Interactive chart**: candles, volume, SMA 20/50, ranges from 1 day to 5 years, key stats, analyst targets and FINRA short interest
+- **Interactive chart**: pick the candle size, from 1 second to 1 month, and drag back through the whole history. It draws candles, hollow candles, Heikin Ashi, bars, a line, an area or a baseline, with indicators such as moving averages, Bollinger Bands, VWAP, RSI, MACD, Stochastic and ATR. Key stats, analyst targets and FINRA short interest sit under it
 - **Treasury curve** against a month earlier, plus **Macro** (FRED) and **Energy** (EIA oil and gas inventories) tabs
 - **Sector heat map** of the SPDR sector ETFs
 - **News**: market headlines, headlines for the charted symbol, and SEC filings
@@ -53,10 +53,24 @@ All three keys are free and optional. Without them the board still runs on the s
 
 - **Command box**: type a ticker and press Enter to chart it. `+TICKER` adds it to the watchlist and `-TICKER` removes it. Press `/` to jump to the box. Tickers use Yahoo symbols, for example `AAPL`, `BHP.AX`, `^GSPC`, `EURUSD=X` or `BTC-USD`.
 - **Click** any row, heat-map tile or tape item to chart it.
-- **Chart**: drag to pan, scroll or pinch to zoom, and drag the price axis to stretch the price scale. Double-click the chart or press *reset* to see the whole range again. While the pointer is over the chart, the arrow keys pan, `+` and `-` zoom, and `0` resets.
+- **Chart**: choose a candle size with the buttons above the chart. Drag to move through time, and older candles load as you go, back to the start of the symbol's history. Scroll or pinch to zoom, and drag the price axis to stretch the price scale. Double-click the chart or press **Reset** to go back to the latest candles. **Log** switches to a logarithmic price scale. The style menu next to the candle sizes changes how prices are drawn, and **Indicators** adds, edits and removes indicators (you can change each one's settings and colour). While the pointer is over the chart, the arrow keys pan, `+` and `-` zoom, and `0` resets. Times on the chart are the exchange's local time.
 - **Layout**: drag the gaps between columns and panels to resize them. Double-click a gap to go back to the default layout.
 
-Your layout, watchlist, last charted symbol and chosen tab are saved in your browser's local storage, so each browser keeps its own.
+Your layout, watchlist, last charted symbol, chosen tab and chart settings are saved in your browser's local storage, so each browser keeps its own.
+
+### How far back the chart goes
+
+Yahoo Finance only keeps short candles for a limited time, so the chart stops loading older candles at these limits:
+
+| Candle size | History |
+|---|---|
+| 1 second | Crypto: years (from Binance). US stocks and FX: from when the server started watching the symbol, up to the last hour (needs a Finnhub key) |
+| 1 minute | The last 30 days |
+| 5 and 15 minutes | The last 60 days |
+| 1 and 4 hours | The last 2 years |
+| 1 day, 1 week, 1 month | The whole history |
+
+One-second crypto candles come from Binance's public market data and are priced in USDT, a US dollar stablecoin, so they can differ from the US dollar price by a fraction of a percent. One-second candles for stocks and FX are built from Finnhub's live trades, so they only exist for symbols on the live stream (see [Live prices](#live-prices)).
 
 ## Portfolio
 
@@ -84,7 +98,7 @@ Everything on screen is set near the top of `server.py`:
 
 The port is 8700 by default. Set the `PORT` environment variable to change it.
 
-The portfolio calculations have tests, which you can run with `.venv/bin/python -m unittest test_portfolio`.
+The portfolio calculations and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_bars`.
 
 ## Live prices
 
@@ -102,7 +116,7 @@ The server only listens on `127.0.0.1` and only accepts requests addressed to `l
 
 ## Data and disclaimer
 
-Prices come from Yahoo Finance's chart endpoint, which is unofficial and may be delayed, rate-limited or changed without notice. Other data comes from the providers named above through OpenBB. Check each provider's terms before relying on it. This project is for personal use and education. It is not investment advice, and the data may be late or wrong.
+Prices come from Yahoo Finance's chart endpoint, which is unofficial and may be delayed, rate-limited or changed without notice. One-second crypto candles come from Binance's public market data. Other data comes from the providers named above through OpenBB. Check each provider's terms before relying on it. This project is for personal use and education. It is not investment advice, and the data may be late or wrong.
 
 ## License
 
