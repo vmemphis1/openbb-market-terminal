@@ -2,6 +2,8 @@
 
 A local, single-page market dashboard built on the [OpenBB Platform](https://github.com/OpenBB-finance/OpenBB). One Python file serves the data, one HTML file draws it, and everything runs on your own machine.
 
+![Markets dashboard](screenshots/markets.png)
+
 It shows on one screen:
 
 - **World markets**: equity indices, FX, commodities and crypto, with day change and a one-month sparkline
@@ -58,6 +60,10 @@ All three keys are free and optional. Without them the board still runs on the s
 
 Your layout, watchlist, last charted symbol, chosen tab and chart settings are saved in your browser's local storage, so each browser keeps its own.
 
+![Chart with Bollinger Bands and MACD, Macro (FRED) panel, SEC filings and earnings calendar](screenshots/indicators-macro.png)
+
+*Chart with Bollinger Bands and MACD, alongside the Macro (FRED), SEC Filings and Earnings tabs.*
+
 ### How far back the chart goes
 
 Yahoo Finance only keeps short candles for a limited time, so the chart stops loading older candles at these limits:
@@ -75,6 +81,8 @@ One-second crypto candles come from Binance's public market data and are priced 
 ## Portfolio
 
 Open it with the **Portfolio** link at the top of the page, or go to http://127.0.0.1:8700/portfolio.
+
+![Portfolio page](screenshots/portfolio.png)
 
 - **Add a holding**: enter the Yahoo symbol, the quantity, the price you paid per unit and, ideally, the date you bought. After you type the symbol, the form shows the company name and the currency it trades in, which is the currency to enter the price in. **Use this price** fills in the closing price on the date you entered, or the latest price if you left the date empty. Fees are optional and count towards the cost.
 - **Several purchases of the same stock** are kept as separate lots and shown as one holding with an average cost. Click a holding to see its lots, and to edit or delete one.
