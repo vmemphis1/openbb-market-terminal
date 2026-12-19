@@ -39,6 +39,19 @@ Optionally paste your API keys into `keys.env` (see below). Then start the serve
 
 On macOS you can also double-click `start.command`. It opens http://127.0.0.1:8700 in your browser after about 15 seconds. The first start can take a minute while OpenBB loads. You can also run the server directly with `.venv/bin/python server.py` (on Windows, `.venv\Scripts\python server.py`).
 
+## Mac app
+
+To open Market Terminal like any other app, without keeping a Terminal window open, double-click `install-app.command` once after the setup above. It adds Market Terminal to the Applications folder in your home folder and opens it.
+
+After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your watchlist and layout are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
+
+- The app reads your API keys from `keys.env`, the same as `start.command`.
+- If you've set `PORT`, `OPENBB_PYTHON` or `PORTFOLIO_FILE` in your shell, the app keeps the values they had when you ran `install-app.command`.
+- Use the app or `start.command`, not both at once. `start.command` stops any server that's already running, including the app's.
+- If something goes wrong, the app shows a message with a **Show Log** button. The log is kept in `~/Library/Logs/Market Terminal.log`.
+- The first time it opens, your Mac may ask whether Market Terminal can use the folder the project is in. Choose **Allow**.
+- If you move or rename the project folder, double-click `install-app.command` again.
+
 ## API keys
 
 All three keys are free and optional. Without them the board still runs on the sources that need no key (Yahoo Finance, the Federal Reserve, Nasdaq, SEC, FINRA and EIA's public gas storage report).

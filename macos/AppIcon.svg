@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The Mac app icon: rising candles in the terminal's colours, on Apple's 824-pixel icon grid. -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161616"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#body)"/>
+  <g transform="translate(100 100) scale(25.75)" stroke-width="1" stroke-linecap="round">
+    <g stroke="#22d36b" fill="#22d36b">
+      <line x1="8" y1="16.5" x2="8" y2="25.5"/>
+      <rect x="6.3" y="18.5" width="3.4" height="5.5" rx="0.5" stroke="none"/>
+      <line x1="18" y1="9.5" x2="18" y2="19.5"/>
+      <rect x="16.3" y="11.5" width="3.4" height="6.5" rx="0.5" stroke="none"/>
+      <line x1="23" y1="5.5" x2="23" y2="14"/>
+      <rect x="21.3" y="7" width="3.4" height="5.5" rx="0.5" stroke="none"/>
+    </g>
+    <g stroke="#ff4d4d" fill="#ff4d4d">
+      <line x1="13" y1="13.5" x2="13" y2="22"/>
+      <rect x="11.3" y="15" width="3.4" height="5" rx="0.5" stroke="none"/>
+    </g>
+  </g>
+</svg>
