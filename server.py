@@ -352,7 +352,10 @@ def loop(name, every, fn):
 
 
 app = FastAPI(docs_url=None, redoc_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+# EXTRA_ALLOWED_HOSTS adds names this server may be reached by, separated by commas, for example
+# a Raspberry Pi's Tailscale names. pi/install.sh sets it.
+EXTRA_HOSTS = [h.strip() for h in os.environ.get("EXTRA_ALLOWED_HOSTS", "").split(",") if h.strip()]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", *EXTRA_HOSTS])
 cache = {}
 
 

@@ -46,11 +46,31 @@ To open Market Terminal like any other app, without keeping a Terminal window op
 After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your watchlist and layout are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
 
 - The app reads your API keys from `keys.env`, the same as `start.command`.
-- If you've set `PORT`, `OPENBB_PYTHON` or `PORTFOLIO_FILE` in your shell, the app keeps the values they had when you ran `install-app.command`.
+- If you've set `PORT`, `OPENBB_PYTHON`, `PORTFOLIO_FILE` or `EXTRA_ALLOWED_HOSTS` in your shell, the app keeps the values they had when you ran `install-app.command`.
 - Use the app or `start.command`, not both at once. `start.command` stops any server that's already running, including the app's.
 - If something goes wrong, the app shows a message with a **Show Log** button. The log is kept in `~/Library/Logs/Market Terminal.log`.
 - The first time it opens, your Mac may ask whether Market Terminal can use the folder the project is in. Choose **Allow**.
 - If you move or rename the project folder, double-click `install-app.command` again.
+
+## Raspberry Pi
+
+You can run Market Terminal on a Raspberry Pi and use it from your other devices over [Tailscale](https://tailscale.com). It needs the 64-bit version of Raspberry Pi OS. On the Pi, open Terminal and run:
+
+```bash
+git clone https://github.com/vmemphis1/openbb-market-terminal.git
+cd openbb-market-terminal
+bash pi/install.sh
+```
+
+The script installs what Market Terminal needs and sets up Tailscale if it isn't there yet. If the Pi isn't signed in to Tailscale, it shows a link. Open the link on any device and sign in. Then it starts Market Terminal as a service that starts by itself whenever the Pi turns on, and shares port 8700 with your Tailscale network only. When it's finished, it shows the address to open, such as `http://raspberrypi:8700/`.
+
+- Installing OpenBB takes a while on a Pi, and each start takes a few minutes.
+- Copy `keys.env`, and `portfolio.json` if you use the Portfolio page, into the project folder on the Pi, then run `sudo systemctl restart openbb-market-terminal`.
+- Your watchlist and layout are kept in each browser, so set them up again at the Pi's address.
+- Finnhub allows one live connection per key, so don't run this copy and another one at the same time.
+- To see what the service is doing, run `journalctl -fu openbb-market-terminal` on the Pi.
+- To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
+- To stop it for good, run `sudo systemctl disable --now openbb-market-terminal` and `sudo tailscale serve --tcp 8700 off`.
 
 ## API keys
 
@@ -133,7 +153,7 @@ Finnhub's free plan allows **50 symbols** and **one connection per key**. Five o
 
 ## Running it on another device
 
-The server only listens on `127.0.0.1` and only accepts requests addressed to `localhost` or `127.0.0.1`. To use it from your phone or another computer, put it behind a private network such as Tailscale, or a tunnel with a login in front of it. Then add that hostname to `allowed_hosts` in `server.py`. Don't expose it publicly without access control, because it makes requests with your API keys.
+The server only listens on `127.0.0.1` and only accepts requests addressed to `localhost` or `127.0.0.1`. To use it from your phone or another computer, put it behind a private network such as Tailscale, or a tunnel with a login in front of it. Then list that hostname in the `EXTRA_ALLOWED_HOSTS` environment variable, with commas between several names. The [Raspberry Pi](#raspberry-pi) setup does this for you with Tailscale. Don't expose it publicly without access control, because it makes requests with your API keys.
 
 ## Data and disclaimer
 
