@@ -302,19 +302,35 @@ OIL = {"WCESTUS1": "Crude ex-SPR", "WCSSTUS1": "Strategic reserve", "WGTSTUS1": 
 
 
 def refresh_oil():
-    df = obb.eia.petroleum.summary.weekly_supply_estimates(
-        series=",".join(OIL), frequency="weekly",
-        start_date=date.today() - timedelta(days=200), provider="eia",
-    ).to_df()
+    # OpenBB's HTTP client sends a spoofed browser User-Agent over aiohttp, which EIA's Akamai WAF blocks (403).
+    params = [
+        ("api_key", KEYS["EIA_API_KEY"]),
+        ("frequency", "weekly"),
+        ("data[0]", "value"),
+        ("start", (date.today() - timedelta(days=200)).isoformat()),
+        ("sort[0][column]", "period"),
+        ("sort[0][direction]", "asc"),
+        ("length", "500"),
+    ] + [("facets[series][]", code) for code in OIL]
+    with requests.Session(impersonate="chrome") as session:
+        response = session.get("https://api.eia.gov/v2/petroleum/sum/sndw/data/", params=params, timeout=30)
+    response.raise_for_status()
+    body = response.json()
+    if "error" in body and "response" not in body:
+        err = body["error"]
+        raise RuntimeError(err.get("message", err) if isinstance(err, dict) else str(err))
+    by_code = {code: {} for code in OIL}
+    for item in (body.get("response") or {}).get("data") or []:
+        code, day, val = item.get("series"), str(item.get("period") or "")[:10], num(item.get("value"))
+        if code in by_code and day and val is not None:
+            by_code[code][day] = val / 1000
     rows = []
-    if not df.empty:
-        for code, label in OIL.items():
-            part = df[df["series"] == code].sort_index()
-            points = [(str(d)[:10], num(v) / 1000) for d, v in part["value"].items() if num(v) is not None]
-            if len(points) > 1:
-                values = [v for _, v in points]
-                rows.append({"label": label, "unit": "M bbl", "date": points[-1][0],
-                             "value": values[-1], "prev": values[-2], "history": values[-24:]})
+    for code, label in OIL.items():
+        points = sorted(by_code[code].items())
+        if len(points) > 1:
+            values = [v for _, v in points]
+            rows.append({"label": label, "unit": "M bbl", "date": points[-1][0],
+                         "value": values[-1], "prev": values[-2], "history": values[-24:]})
     if not rows:
         raise RuntimeError("no inventory rows")
     with lock:
