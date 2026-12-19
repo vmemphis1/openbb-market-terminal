@@ -13,7 +13,7 @@ STARTING_MESSAGE="Starting Market Terminal. OpenBB can take a minute to load."
 START_TIMEOUT=300
 
 # Settings from your Terminal that install-app.command copies into the app.
-SAVE_VARS="OPENBB_PYTHON PORT PORTFOLIO_FILE"
+SAVE_VARS="OPENBB_PYTHON PORT PORTFOLIO_FILE EXTRA_ALLOWED_HOSTS"
 
 prepare() {
   # The same order as start.command: $OPENBB_PYTHON, then ./.venv, then python3.
@@ -32,13 +32,13 @@ serve() {
 }
 
 # On a Raspberry Pi, pi/install.sh runs this once to install the Python packages.
-# Some of OpenBB's packages may need building there, which needs the compilers below.
+# Every package has a ready-made build for the Pi today. The compilers below let pip
+# build one itself if a future version doesn't.
 PI_APT="build-essential python3-dev"
 pi_setup() {
   [ -f keys.env ] || cp keys.env.example keys.env
-  [ -n "${OPENBB_PYTHON:-}" ] && return 0
   [ -x .venv/bin/python ] || python3 -m venv .venv || fail "Couldn't make a Python environment in .venv."
   .venv/bin/python -m pip --version >/dev/null 2>&1 || .venv/bin/python -m ensurepip >/dev/null || fail "Couldn't set up pip in .venv."
-  step "Installing OpenBB. On a Raspberry Pi this can take half an hour or more the first time."
+  step "Installing OpenBB. This can take a while on a Raspberry Pi."
   .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt || fail "Couldn't install Market Terminal's Python packages."
 }
