@@ -52,6 +52,26 @@ After that, open it from Spotlight or the Dock. It starts the server in the back
 - The first time it opens, your Mac may ask whether Market Terminal can use the folder the project is in. Choose **Allow**.
 - If you move or rename the project folder, double-click `install-app.command` again.
 
+## Raspberry Pi
+
+You can run Market Terminal on a Raspberry Pi and use it from your other devices over [Tailscale](https://tailscale.com). It needs the 64-bit version of Raspberry Pi OS. On the Pi, open Terminal and run:
+
+```bash
+git clone https://github.com/vmemphis1/openbb-market-terminal.git
+cd openbb-market-terminal
+bash pi/install.sh
+```
+
+The script installs what Market Terminal needs and sets up Tailscale if it isn't there yet. If the Pi isn't signed in to Tailscale, it shows a link. Open the link on any device and sign in. Then it starts Market Terminal as a service that starts by itself whenever the Pi turns on, and shares port 8700 with your Tailscale network only. When it's finished, it shows the address to open, such as `http://raspberrypi:8700/`.
+
+- Installing OpenBB on a Pi can take half an hour or more, and each start takes a few minutes.
+- Copy `keys.env`, and `portfolio.json` if you use the Portfolio page, into the project folder on the Pi, then restart the service.
+- Your watchlist and layout are kept in each browser, so set them up again at the Pi's address.
+- Finnhub allows one live connection per key, so don't run this copy and another one at the same time.
+- To see what the service is doing, run `journalctl -fu openbb-market-terminal` on the Pi.
+- To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
+- To stop it for good, run `sudo systemctl disable --now openbb-market-terminal` and `sudo tailscale serve --tcp 8700 off`.
+
 ## API keys
 
 All three keys are free and optional. Without them the board still runs on the sources that need no key (Yahoo Finance, the Federal Reserve, Nasdaq, SEC, FINRA and EIA's public gas storage report).

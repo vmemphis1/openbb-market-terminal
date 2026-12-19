@@ -30,3 +30,15 @@ sys.exit(0 if find_spec("openbb") and find_spec("uvicorn") else 1)' >/dev/null 2
 serve() {
   exec "$PY" server.py
 }
+
+# On a Raspberry Pi, pi/install.sh runs this once to install the Python packages.
+# Some of OpenBB's packages may need building there, which needs the compilers below.
+PI_APT="build-essential python3-dev"
+pi_setup() {
+  [ -f keys.env ] || cp keys.env.example keys.env
+  [ -n "${OPENBB_PYTHON:-}" ] && return 0
+  [ -x .venv/bin/python ] || python3 -m venv .venv || fail "Couldn't make a Python environment in .venv."
+  .venv/bin/python -m pip --version >/dev/null 2>&1 || .venv/bin/python -m ensurepip >/dev/null || fail "Couldn't set up pip in .venv."
+  step "Installing OpenBB. On a Raspberry Pi this can take half an hour or more the first time."
+  .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt || fail "Couldn't install Market Terminal's Python packages."
+}
