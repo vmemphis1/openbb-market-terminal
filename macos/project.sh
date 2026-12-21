@@ -36,6 +36,9 @@ serve() {
 # build one itself if a future version doesn't.
 PI_APT="build-essential python3-dev"
 pi_setup() {
+  # Use PyPI only. Raspberry Pi OS also points pip at piwheels, which can fail part way,
+  # and every package this needs has a ready-made Pi build on PyPI.
+  export PIP_CONFIG_FILE=/dev/null
   [ -f keys.env ] || cp keys.env.example keys.env
   [ -x .venv/bin/python ] || python3 -m venv .venv || fail "Couldn't make a Python environment in .venv."
   .venv/bin/python -m pip --version >/dev/null 2>&1 || .venv/bin/python -m ensurepip >/dev/null || fail "Couldn't set up pip in .venv."
