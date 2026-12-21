@@ -411,13 +411,17 @@ $("base").addEventListener("change", e => { base = e.target.value; store.set("pf
   document.addEventListener("scroll", () => tip.hidden = true, true);
 }
 
+const clockZones = [["NY","America/New_York"],["LON","Europe/London"],["TYO","Asia/Tokyo"],["SYD","Australia/Sydney"]]
+  .map(([n,z]) => [n, new Intl.DateTimeFormat("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",second:"2-digit"})]);
 function clocks(){
-  $("clocks").innerHTML = [["NY","America/New_York"],["LON","Europe/London"],["TYO","Asia/Tokyo"],["SYD","Australia/Sydney"]]
-    .map(([n,z]) => `${n} <span>${new Date().toLocaleTimeString("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>`).join("");
+  if(document.hidden) return;
+  const now = new Date();
+  $("clocks").innerHTML = clockZones.map(([n,f]) => `${n} <span>${f.format(now)}</span>`).join("");
 }
 setInterval(clocks, 1000); clocks();
+document.addEventListener("visibilitychange", clocks);
 load();
-setInterval(load, 30000);
+setInterval(() => { if(!document.hidden) load(); }, 30000);
 document.addEventListener("visibilitychange", () => { if(!document.hidden) load(); });
 </script>
 </body>

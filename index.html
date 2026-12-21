@@ -140,7 +140,13 @@ const store = {get(k,d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catc
 let S = null, symbol = store.get("symbol","^GSPC"), newsTab = "MARKET";
 let detail = null, watch = store.get("watch",["AAPL","NVDA","BHP.AX"]), watchData = {}, prevLast = {}, research = null, watchTab = "WATCH", econTab = store.get("econ","CURVE"), liveData = {status:"", trades:{}};
 
-const fmt = (v,d) => v == null ? "—" : v.toLocaleString("en-US",{minimumFractionDigits:d ?? dp(v),maximumFractionDigits:d ?? dp(v)});
+const formats = new Map();
+function fmt(v, d){
+  if(v == null) return "—";
+  d ??= dp(v);
+  if(!formats.has(d)) formats.set(d, new Intl.NumberFormat("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}));
+  return formats.get(d).format(v);
+}
 const dp = v => Math.abs(v) < 10 ? 4 : 2;
 const big = v => v == null || v === 0 ? "—" : v >= 1e12 ? (v/1e12).toFixed(2)+"T" : v >= 1e9 ? (v/1e9).toFixed(2)+"B" : v >= 1e6 ? (v/1e6).toFixed(1)+"M" : v >= 1e3 ? (v/1e3).toFixed(1)+"K" : String(Math.round(v));
 const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
@@ -165,9 +171,7 @@ function row(sym, name, q){
 }
 const head = `<tr><th>Name</th><th>Last</th><th>Chg</th><th>%</th><th>1M</th></tr>`;
 
-function render(){
-  if(!S) return;
-  const Q = S.quotes, G = S.groups;
+function renderMarkets(Q, G){
   $("markets").innerHTML = head + [["indices","Equity indices"],["fx","FX"],["commodities","Commodities"],["crypto","Crypto"]]
     .map(([k,t]) => `<tr class="sub"><td colspan="5">${t}</td></tr>` + G[k].map(([s,n]) => row(s,n,Q[s])).join("")).join("");
 
@@ -177,11 +181,6 @@ function render(){
     `<tr class="sub"><td colspan="5">Top</td></tr>` + ranked.slice(0,half).map(([s,q]) => row(s,s,q)).join("") +
     `<tr class="sub"><td colspan="5">Bottom</td></tr>` + ranked.slice(-half).reverse().map(([s,q]) => row(s,s,q)).join("");
 
-  $("heat").innerHTML = G.sectors.map(([s,n]) => [s,n,overlay(s,Q[s])]).sort((a,b) => (b[2]?.pct ?? -99) - (a[2]?.pct ?? -99)).map(([s,n,q]) => {
-    const a = q ? Math.min(Math.abs(q.pct)/2.5,1)*.65+.2 : .1, c = q && q.pct < 0 ? `rgba(220,40,40,${a})` : `rgba(20,170,80,${a})`;
-    return `<div data-s="${esc(s)}" style="background:${c}"><small>${esc(n)}</small>${q ? sign(q.pct,2)+"%" : "…"}</div>`;
-  }).join("");
-
   const tape = [...G.indices, ...G.crypto, ...G.stocks].filter(([s]) => Q[s]).map(([s,n]) =>
     `<span data-s="${esc(s)}">${esc(n)} ${fmt(Q[s].last)} <i class="${cls(Q[s].pct)}" style="font-style:normal">${Q[s].pct >= 0 ? "▲" : "▼"}${Math.abs(Q[s].pct).toFixed(2)}%</i></span>`).join("");
   const t = $("tape").firstElementChild;
@@ -189,8 +188,26 @@ function render(){
   if(!t.innerHTML || t.dataset.n != Object.keys(Q).length){ t.innerHTML = tape + tape; t.dataset.n = Object.keys(Q).length; }
   else t.onanimationiteration = () => { t.innerHTML = tape + tape; };
 
-  renderWatch(); renderNews(); renderEcon();
   for(const [s,q] of Object.entries(Q)) prevLast[s] = overlay(s,q).last;
+}
+
+function render(previous){
+  if(!S) return;
+  const Q = S.quotes, G = S.groups;
+  const changed = key => !previous || previous.updated[key] !== S.updated[key] || previous.errors[key] !== S.errors[key];
+  // A quote batch arrives one symbol at a time. Live trades update individual rows in pollLive.
+  const quotesChanged = changed("quotes") || Object.keys(previous.quotes).length !== Object.keys(Q).length ||
+    Object.entries(Q).some(([s,q]) => q.at !== previous.quotes[s]?.at || prevLast[s] !== overlay(s,q).last ||
+      (previous.now - q.at > 180) !== (S.now - q.at > 180));
+  if(quotesChanged) renderMarkets(Q, G);
+  if(watchTab === "WATCH" ? quotesChanged : changed("earnings")) renderWatch();
+  if(newsTab === "MARKET" && changed("news")) renderNews();
+  if(econTab === "ENERGY" ? changed("oil") || changed("gas") : changed(econTab.toLowerCase())) renderEcon();
+
+  $("heat").innerHTML = G.sectors.map(([s,n]) => [s,n,overlay(s,Q[s])]).sort((a,b) => (b[2]?.pct ?? -99) - (a[2]?.pct ?? -99)).map(([s,n,q]) => {
+    const a = q ? Math.min(Math.abs(q.pct)/2.5,1)*.65+.2 : .1, c = q && q.pct < 0 ? `rgba(220,40,40,${a})` : `rgba(20,170,80,${a})`;
+    return `<div data-s="${esc(s)}" style="background:${c}"><small>${esc(n)}</small>${q ? sign(q.pct,2)+"%" : "…"}</div>`;
+  }).join("");
 
   const age = S.updated.quotes ? Math.round(S.now - S.updated.quotes) : null;
   const errs = Object.entries(S.errors).filter(([,v]) => v).map(([k,v]) => k === "quotes_partial" ? `no data: ${v}` : `${k} failed: ${v}`);
@@ -228,6 +245,8 @@ async function pollWatch(){
   renderWatch();
 }
 
+const newsDay = new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short"});
+const newsTime = new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit"});
 function renderNews(){
   $("newstabs").innerHTML = [["MARKET","MARKET"],["SYM",symbol],["SEC","FILINGS"]].map(([k,n]) => `<button data-tab="${k}" class="${newsTab === k ? "on" : ""}">${esc(n)}</button>`).join("");
   if(newsTab === "SEC"){
@@ -240,7 +259,7 @@ function renderNews(){
   }
   const items = newsTab === "MARKET" ? S?.news : detail?.news;
   $("news").innerHTML = items?.length ? items.map(n => {
-    const d = new Date(n.time), when = d.toLocaleDateString("en-GB",{day:"2-digit",month:"short"}) + " " + d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+    const d = new Date(n.time), when = Number.isNaN(d.getTime()) ? "" : newsDay.format(d) + " " + newsTime.format(d);
     const inner = `<em>${when}</em><b>${esc(n.symbol)}</b>${esc(n.title)}`;
     return n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer" title="${esc(n.source)}">${inner}</a>` : `<p>${inner}</p>`;
   }).join("") : `<p>${items ? "No headlines." : "Loading…"}</p>`;
@@ -940,11 +959,11 @@ async function loadResearch(){
   const s = symbol;
   try{ const d = await api(`/api/research?symbol=${encodeURIComponent(s)}`); if(s !== symbol) return; research = d; }
   catch{ if(s !== symbol) return; research = {us:true}; }
-  renderResearch(); renderNews(); redrawChart();
+  renderResearch(); if(newsTab === "SEC") renderNews(); redrawChart();
 }
 async function loadDetail(){
   const s = symbol;
-  try{ const d = await api(`/api/detail?symbol=${encodeURIComponent(s)}`); if(s !== symbol) return; detail = d; renderDetail(); renderNews(); }catch{}
+  try{ const d = await api(`/api/detail?symbol=${encodeURIComponent(s)}`); if(s !== symbol) return; detail = d; renderDetail(); if(newsTab === "SYM") renderNews(); }catch{}
 }
 function select(s){
   symbol = s; store.set("symbol", s); detail = null; research = null;
@@ -952,7 +971,7 @@ function select(s){
 }
 
 async function poll(){
-  try{ S = await api("/api/state"); render(); }
+  try{ const previous = S; S = await api("/api/state"); render(previous); }
   catch{ $("status").innerHTML = `<span class="down">● server unreachable, showing old data</span>`; }
 }
 
@@ -1158,17 +1177,36 @@ renderTools();
 new ResizeObserver(() => redrawChart()).observe($("chartbox"));
 new ResizeObserver(() => drawCurve()).observe($("curvebox"));
 
+const clockZones = [["NY","America/New_York"],["LON","Europe/London"],["TYO","Asia/Tokyo"],["SYD","Australia/Sydney"]]
+  .map(([n,z]) => [n, new Intl.DateTimeFormat("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",second:"2-digit"})]);
 function clocks(){
-  $("clocks").innerHTML = [["NY","America/New_York"],["LON","Europe/London"],["TYO","Asia/Tokyo"],["SYD","Australia/Sydney"]]
-    .map(([n,z]) => `${n} <span>${new Date().toLocaleTimeString("en-GB",{timeZone:z,hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>`).join("");
+  if(document.hidden) return;
+  const now = new Date();
+  $("clocks").innerHTML = clockZones.map(([n,f]) => `${n} <span>${f.format(now)}</span>`).join("");
 }
 setInterval(clocks, 1000); clocks();
+document.addEventListener("visibilitychange", clocks);
 poll().then(() => { select(symbol); pollWatch(); });
-setInterval(poll, 5000);
-setInterval(pollLive, 1000);
-setInterval(loadDetail, 60000);
-setInterval(pollWatch, 120000);
-setInterval(loadResearch, 900000);
+// Pause background tabs and catch up once on return, without queuing slow requests.
+function repeatVisible(fn, ms){
+  let due = Date.now() + ms, timer, busy = false;
+  function schedule(){
+    clearTimeout(timer);
+    if(!document.hidden && !busy) timer = setTimeout(tick, Math.max(0, due - Date.now()));
+  }
+  async function tick(){
+    if(document.hidden) return;
+    busy = true; due = Date.now() + ms;
+    try{ await fn(); }finally{ busy = false; schedule(); }
+  }
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+}
+repeatVisible(poll, 5000);
+repeatVisible(pollLive, 1000);
+repeatVisible(loadDetail, 60000);
+repeatVisible(pollWatch, 120000);
+repeatVisible(loadResearch, 900000);
 </script>
 </body>
 </html>

@@ -29,6 +29,7 @@ PREPARE_TIMEOUT=1800   # seconds each setup step (an install or a build) gets
 NOTIFY_AFTER=5         # show a notification if starting takes longer than this
 
 . "$MACOS_DIR/project.sh"
+. "$MACOS_DIR/server-process.sh"
 
 [ -n "$HEALTH_URL" ] || HEALTH_URL="http://127.0.0.1:$PORT/"
 [ -n "$STARTING_MESSAGE" ] || STARTING_MESSAGE="Starting $APP_NAME."
@@ -171,7 +172,7 @@ stop_server() {
   local pid="$1" target="$1" waited=0
   # The server runs in its own process group (see cmd_start), so signalling the
   # group also stops anything it started, such as an install or a build.
-  if [ "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$pid" ]; then target="-$pid"; fi
+  if [ "${2:-group}" = group ] && [ "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$pid" ]; then target="-$pid"; fi
   kill -TERM -- "$target" 2>/dev/null
   while alive "$pid" && [ "$waited" -lt 40 ]; do
     sleep 0.25
@@ -210,12 +211,28 @@ reply() {
 
 cmd_start() {
   mkdir -p "$STATE_DIR" "$LOG_DIR" || exit 1
+  local existing version
   now > "$SESSION_FILE"
-  if answering; then
-    # Already running, perhaps from start.command. Use it, and leave it running on quit.
-    our_pid >/dev/null || rm -f "$PID_FILE"
-    reply ready
-    return 0
+  if existing=$(project_server_pid); then
+    version=$(curl -s --noproxy '*' --max-time 3 -w ' %{http_code}' "$HEALTH_URL?check_version=true")
+    if [ "$version" = "market-terminal current 200" ]; then
+      # Leave a current server started from Terminal running on app quit.
+      our_pid >/dev/null || rm -f "$PID_FILE"
+      if [ "${1:-}" = reopen ]; then
+        session_add opened
+        open_in_browser
+      fi
+      reply ready
+      return 0
+    fi
+    # Servers predating the version check return 404 for the health endpoint.
+    if [ "$version" = "market-terminal stale 200" ] || [ "${version##* }" = 404 ]; then
+      if [ "$(project_server_pid)" = "$existing" ]; then
+        echo "=== $(stamp)  Replacing outdated $APP_NAME server" >> "$LOG_FILE"
+        stop_server "$existing" single
+        rm -f "$PID_FILE"
+      fi
+    fi
   fi
   if our_pid >/dev/null; then
     reply starting
@@ -301,7 +318,8 @@ cmd_tick() {
 }
 
 cmd_open() {
-  if answering; then open_in_browser; fi
+  # Dock clicks arrive here even if the app has been open for days.
+  cmd_start reopen
   return 0
 }
 

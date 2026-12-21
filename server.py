@@ -1,5 +1,6 @@
 """Local market terminal on top of OpenBB. Run: python server.py (see README.md)"""
 
+import hashlib
 import json
 import math
 import os
@@ -16,6 +17,21 @@ from zoneinfo import ZoneInfo
 
 import certifi
 
+HERE = Path(__file__).resolve().parent
+
+
+def server_version(root):
+    # Capture inputs before importing local modules. Never send this digest to clients.
+    digest = hashlib.sha256()
+    for path in sorted(root.glob("*.py")) + [root / "keys.env", root / "requirements.txt"]:
+        if not path.name.startswith("test_") and path.is_file():
+            digest.update(path.name.encode())
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.digest()
+
+
+START_VERSION = server_version(HERE)
+
 # python.org builds of Python ship without a CA bundle wired up.
 os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
@@ -23,7 +39,6 @@ import uvicorn
 from curl_cffi import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from openbb import obb
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -35,7 +50,6 @@ from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close
                        parse_day, to_csv)
 from portfolio import value as portfolio_value
 
-HERE = Path(__file__).parent
 PORT = int(os.environ.get("PORT", "8700"))
 
 # Edit these lists to change what is on screen: (Yahoo symbol, label).
@@ -73,6 +87,23 @@ lock = threading.Lock()
 pool = ThreadPoolExecutor(max_workers=10)
 detail_pool = ThreadPoolExecutor(max_workers=4)
 local = threading.local()
+
+
+_obb = None
+_obb_lock = threading.Lock()
+
+
+def get_obb():
+    # Only provider workers wait for OpenBB. Quotes, charts and HTTP start immediately.
+    global _obb
+    with _obb_lock:
+        if _obb is None:
+            from openbb import obb
+
+            if KEYS.get("FRED_API_KEY"):
+                obb.user.credentials.fred_api_key = KEYS["FRED_API_KEY"]
+            _obb = obb
+        return _obb
 
 
 def num(value):
@@ -172,7 +203,7 @@ def refresh_quotes():
 
 
 def company_news(symbol, limit=8):
-    df = obb.news.company(symbol=symbol, limit=limit, provider="yfinance").to_df()
+    df = get_obb().news.company(symbol=symbol, limit=limit, provider="yfinance").to_df()
     items = []
     for when, row in df.iterrows():
         url = str(row.get("url") or "")
@@ -202,7 +233,7 @@ def refresh_news():
 
 
 def refresh_curve():
-    df = obb.fixedincome.government.treasury_rates(
+    df = get_obb().fixedincome.government.treasury_rates(
         start_date=date.today() - timedelta(days=60), provider="federal_reserve"
     ).to_df()
     tenors = [("month_1", "1M"), ("month_3", "3M"), ("month_6", "6M"), ("year_1", "1Y"), ("year_2", "2Y"),
@@ -277,7 +308,7 @@ def refresh_earnings():
 
 def fred_series(spec):
     series_id, label, how, unit = spec
-    df = obb.economy.fred_series(series_id, start_date=date.today() - timedelta(days=900), provider="fred").to_df()
+    df = get_obb().economy.fred_series(series_id, start_date=date.today() - timedelta(days=900), provider="fred").to_df()
     raw = [(d, num(v)) for d, v in df.iloc[:, 0].items()]
     values = transform([(d, v) for d, v in raw if v is not None], how)
     return {"id": series_id, "label": label, "unit": unit, "date": str(values[-1][0])[:10],
@@ -369,6 +400,14 @@ def check(symbol):
     if not SYMBOL_RE.match(symbol):
         raise HTTPException(400, "bad symbol")
     return symbol
+
+
+@app.get("/api/health")
+def health(check_version: bool = False):
+    status = "ready"
+    if check_version:
+        status = "current" if START_VERSION == server_version(HERE) else "stale"
+    return Response(f"market-terminal {status}", media_type="text/plain", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/")
@@ -624,8 +663,8 @@ def api_detail(symbol: str):
         return {k: (v if isinstance(v, str) else num(v)) for k, v in row.items()}
 
     def load():
-        quote_f = detail_pool.submit(first, lambda: obb.equity.price.quote(symbol, provider="yfinance"))
-        metrics_f = detail_pool.submit(first, lambda: obb.equity.fundamental.metrics(symbol, provider="yfinance"))
+        quote_f = detail_pool.submit(first, lambda: get_obb().equity.price.quote(symbol, provider="yfinance"))
+        metrics_f = detail_pool.submit(first, lambda: get_obb().equity.fundamental.metrics(symbol, provider="yfinance"))
         news_f = detail_pool.submit(company_news, symbol, 10)
         try:
             news = news_f.result()
@@ -637,7 +676,7 @@ def api_detail(symbol: str):
 
 
 def consensus(symbol):
-    r = obb.equity.estimates.consensus(symbol, provider="yfinance").to_df().iloc[0].to_dict()
+    r = get_obb().equity.estimates.consensus(symbol, provider="yfinance").to_df().iloc[0].to_dict()
     return {
         "low": num(r.get("target_low")), "high": num(r.get("target_high")),
         "mean": num(r.get("target_consensus")), "price": num(r.get("current_price")),
@@ -646,7 +685,7 @@ def consensus(symbol):
 
 
 def short_interest(symbol):
-    df = obb.equity.shorts.short_interest(symbol, provider="finra").to_df()
+    df = get_obb().equity.shorts.short_interest(symbol, provider="finra").to_df()
     rows = df.sort_values("settlement_date").tail(24).to_dict("records")
     last = rows[-1]
     return {
@@ -657,7 +696,7 @@ def short_interest(symbol):
 
 
 def filings(symbol):
-    df = obb.equity.fundamental.filings(symbol=symbol, provider="sec", limit=40).to_df()
+    df = get_obb().equity.fundamental.filings(symbol=symbol, provider="sec", limit=40).to_df()
     items = []
     for r in df.to_dict("records"):
         url = text(r.get("filing_detail_url")) or text(r.get("report_url"))
@@ -901,7 +940,6 @@ if __name__ == "__main__":
         threading.Thread(target=loop, args=args, daemon=True).start()
     # Credentials stay in memory; nothing is written to ~/.openbb_platform.
     if KEYS.get("FRED_API_KEY"):
-        obb.user.credentials.fred_api_key = KEYS["FRED_API_KEY"]
         threading.Thread(target=loop, args=("macro", 3600, refresh_macro), daemon=True).start()
     threading.Thread(target=loop, args=("oil", 3 * 3600, refresh_oil), daemon=True).start()
     threading.Thread(target=loop, args=("gas", 3 * 3600, refresh_gas), daemon=True).start()

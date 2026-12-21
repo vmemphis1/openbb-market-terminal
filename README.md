@@ -37,18 +37,18 @@ Optionally paste your API keys into `keys.env` (see below). Then start the serve
 ./start.command
 ```
 
-On macOS you can also double-click `start.command`. It opens http://127.0.0.1:8700 in your browser after about 15 seconds. The first start can take a minute while OpenBB loads. You can also run the server directly with `.venv/bin/python server.py` (on Windows, `.venv\Scripts\python server.py`).
+On macOS you can also double-click `start.command`. It opens http://127.0.0.1:8700 in your browser when the server responds. You can also run the server directly with `.venv/bin/python server.py` (on Windows, `.venv\Scripts\python server.py`).
 
 ## Mac app
 
 To open Market Terminal like any other app, without keeping a Terminal window open, double-click `install-app.command` once after the setup above. It adds Market Terminal to the Applications folder in your home folder and opens it.
 
-After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your watchlist and layout are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
+After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser, keeping your watchlist and layout. Quotes, charts and Energy can load while OpenBB starts. News, Macro and company details may take a little longer. When you're finished, right-click the Dock icon and choose **Quit** to stop the server the app started.
 
 - The app reads your API keys from `keys.env`, the same as `start.command`.
-- After updating the Python files or `keys.env`, quit Market Terminal from the Dock and reopen it. Refreshing the browser leaves the running Python server unchanged.
+- Each launch or Dock click checks the running server against the local Python files, `keys.env` and `requirements.txt`. The app restarts an outdated server automatically and reuses a current one. It doesn't download updates or install packages. If you edit the server while the app is open, click its Dock icon to load your changes.
 - If you've set `PORT`, `OPENBB_PYTHON` or `PORTFOLIO_FILE` in your shell, the app keeps the values they had when you ran `install-app.command`.
-- Use the app or `start.command`, not both at once. `start.command` stops any server that's already running, including the app's.
+- Use one launcher at a time. `start.command` restarts a server already running from this project folder.
 - If something goes wrong, the app shows a message with a **Show Log** button. The log is kept in `~/Library/Logs/Market Terminal.log`.
 - The first time it opens, your Mac may ask whether Market Terminal can use the folder the project is in. Choose **Allow**.
 - If you move or rename the project folder, double-click `install-app.command` again.
@@ -105,7 +105,7 @@ Open it with the **Portfolio** link at the top of the page, or go to http://127.
 - **Import from Yahoo Finance**: open your portfolio on the Yahoo Finance website, choose **Export**, and import the downloaded CSV with **Import CSV**. Rows without a quantity or purchase price, such as watchlist-only rows, are skipped and listed. Other CSV files work too if they have Symbol, Quantity and Purchase Price columns (dates such as 15/03/2024 are read day first). Tick **Replace current holdings** to start over from the file instead of adding to what is there.
 - **Export CSV** downloads your holdings in the same layout as a Yahoo Finance export, as a backup or to move them elsewhere.
 
-Prices come from Yahoo Finance and refresh every 30 seconds while the page is open. London prices are in pence (GBp), as on Yahoo, so enter what you paid in pence too.
+Prices come from Yahoo Finance and refresh every 30 seconds while the portfolio is visible and when you return to the tab. London prices are in pence (GBp), as on Yahoo, so enter what you paid in pence too.
 
 Holdings are saved on your computer in `portfolio.json` next to `server.py`, not in the browser, so every browser sees the same portfolio. Each change keeps the previous version as `portfolio.json.bak`. Both files are in `.gitignore`. To keep the file somewhere else, set the `PORTFOLIO_FILE` environment variable to its path. Sales are not tracked: when you sell, edit or delete the lot.
 

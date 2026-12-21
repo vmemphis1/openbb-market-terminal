@@ -8,7 +8,8 @@ APP_NAME="Market Terminal"
 APP_ID="com.github.vmemphis1.openbb-market-terminal"
 PORT="${PORT:-8700}"
 APP_URL="http://127.0.0.1:$PORT/"
-HEALTH_MATCH="Market Terminal"
+HEALTH_URL="${APP_URL}api/health"
+HEALTH_MATCH="market-terminal ready"
 STARTING_MESSAGE="Starting Market Terminal. OpenBB can take a minute to load."
 START_TIMEOUT=300
 
