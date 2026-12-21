@@ -155,6 +155,38 @@ const label = s => { for (const g of Object.values(S?.groups || {})) for (const 
 
 async function api(path){ const r = await fetch(path); if(!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || r.status); return r.json(); }
 
+// The watchlist is kept on the server, so every device shares it. Each change is sent on its
+// own. If the server can't be reached, changes wait in this browser and are sent later.
+let watchPending = store.get("watch-pending", []), watchSyncing = false;
+function setWatch(list){
+  if(JSON.stringify(list) === JSON.stringify(watch)) return;
+  watch = list; store.set("watch", watch); renderWatch(); pollWatch();
+}
+async function sendWatch(change){
+  const r = await fetch("/api/watchlist", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(change)});
+  if(r.status === 400) return null;  // refused for good, such as a full watchlist, so don't retry
+  if(!r.ok) throw new Error(r.status);
+  return (await r.json()).symbols;
+}
+async function syncWatch(){
+  if(watchSyncing) return;
+  watchSyncing = true;
+  try {
+    while(watchPending.length){
+      await sendWatch(watchPending[0]);
+      watchPending.shift(); store.set("watch-pending", watchPending);
+    }
+    let {symbols} = await api("/api/watchlist");
+    if(symbols === null) symbols = await sendWatch({start: watch});  // the first device to open it
+    if(symbols) setWatch(symbols);
+  } catch {
+    // The server can't be reached. The next check tries again.
+  } finally { watchSyncing = false; }
+}
+function changeWatch(change){
+  watchPending.push(change); store.set("watch-pending", watchPending); syncWatch();
+}
+
 function spark(values){
   if(!values || values.length < 2) return "";
   const lo = Math.min(...values), hi = Math.max(...values), w = 54, h = 13;
@@ -987,8 +1019,8 @@ $("cmd").addEventListener("keydown", e => {
   let v = e.target.value.trim().toUpperCase(); e.target.value = "";
   const op = "+-".includes(v[0]) ? v[0] : ""; if(op) v = v.slice(1).trim();
   if(!/^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$/.test(v)) return;
-  if(op === "-") watch = watch.filter(s => s !== v);
-  else { if(op === "+" && !watch.includes(v)) watch.push(v); select(v); }
+  if(op === "-"){ watch = watch.filter(s => s !== v); changeWatch({remove: v}); }
+  else { if(op === "+" && !watch.includes(v)){ watch.push(v); changeWatch({add: v}); } select(v); }
   store.set("watch", watch); renderWatch(); pollWatch();
 });
 document.addEventListener("keydown", e => { if(e.key === "/" && document.activeElement !== $("cmd")){ e.preventDefault(); $("cmd").focus(); } });
@@ -1207,6 +1239,10 @@ repeatVisible(pollLive, 1000);
 repeatVisible(loadDetail, 60000);
 repeatVisible(pollWatch, 120000);
 repeatVisible(loadResearch, 900000);
+syncWatch();
+repeatVisible(syncWatch, 30000);
+window.addEventListener("focus", syncWatch);
+document.addEventListener("visibilitychange", () => { if(!document.hidden) syncWatch(); });
 </script>
 </body>
 </html>

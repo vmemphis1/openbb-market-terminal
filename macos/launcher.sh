@@ -256,7 +256,9 @@ cmd_start() {
 }
 
 # Runs in the background: gets the project ready, then becomes the server.
+# On a Raspberry Pi, the service that pi/install.sh sets up runs this directly.
 cmd_boot() {
+  mkdir -p "$STATE_DIR" "$LOG_DIR"
   cd "$PROJECT_DIR" || fail "Couldn't open the project folder at $PROJECT_DIR."
   prepare
   printf 'serve\t%s\t%s\n' "$(now)" "$(one_line "$STARTING_MESSAGE")" > "$STATUS_FILE"
