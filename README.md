@@ -46,6 +46,7 @@ To open Market Terminal like any other app, without keeping a Terminal window op
 After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your watchlist and layout are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
 
 - The app reads your API keys from `keys.env`, the same as `start.command`.
+- After updating the Python files or `keys.env`, quit Market Terminal from the Dock and reopen it. Refreshing the browser leaves the running Python server unchanged.
 - If you've set `PORT`, `OPENBB_PYTHON` or `PORTFOLIO_FILE` in your shell, the app keeps the values they had when you ran `install-app.command`.
 - Use the app or `start.command`, not both at once. `start.command` stops any server that's already running, including the app's.
 - If something goes wrong, the app shows a message with a **Show Log** button. The log is kept in `~/Library/Logs/Market Terminal.log`.
@@ -54,13 +55,13 @@ After that, open it from Spotlight or the Dock. It starts the server in the back
 
 ## API keys
 
-All three keys are free and optional. Without them the board still runs on the sources that need no key (Yahoo Finance, the Federal Reserve, Nasdaq, SEC, FINRA and EIA's public gas storage report).
+All three keys are free and optional. Without them the board still runs on the sources that need no key (Yahoo Finance, the Federal Reserve, Nasdaq, SEC, FINRA and EIA's public oil and gas reports).
 
 | Key in `keys.env` | What it turns on | Get one |
 |---|---|---|
 | `FRED_API_KEY` | Macro tab: CPI, payrolls, unemployment, rates, spreads | [fred.stlouisfed.org](https://fred.stlouisfed.org/docs/api/api_key.html) |
 | `FINNHUB_API_KEY` | Live, second-by-second prices for US stocks, crypto and FX | [finnhub.io](https://finnhub.io/register) |
-| `EIA_API_KEY` | Weekly oil inventories in the Energy tab | [eia.gov](https://www.eia.gov/opendata/register.php) |
+| `EIA_API_KEY` | Fetch weekly oil inventories via the API. If the key is missing or the request fails, the Energy tab uses [EIA's public workbook](https://www.eia.gov/dnav/pet/xls/PET_SUM_SNDW_DCUS_NUS_W.xls). | [eia.gov](https://www.eia.gov/opendata/register.php) |
 
 `keys.env` is in `.gitignore`, so it is never committed. The server keeps the keys in memory and does not write them to OpenBB's settings in `~/.openbb_platform`.
 

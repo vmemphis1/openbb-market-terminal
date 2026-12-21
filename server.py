@@ -30,6 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from bars import (DAY, INTERVALS, binance_candles, binance_pair, clean, four_hours, local_day, midnight,
                   offset, window_end)
 from live import KEYS, MACRO, redact, stream, transform
+from oil import oil_inventories
 from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
                        parse_day, to_csv)
 from portfolio import value as portfolio_value
@@ -297,43 +298,11 @@ def refresh_macro():
         state["macro"] = rows
 
 
-OIL = {"WCESTUS1": "Crude ex-SPR", "WCSSTUS1": "Strategic reserve", "WGTSTUS1": "Gasoline",
-       "WDISTUS1": "Distillate", "WKJSTUS1": "Jet fuel"}
-
-
 def refresh_oil():
-    # OpenBB's HTTP client sends a spoofed browser User-Agent over aiohttp, which EIA's Akamai WAF blocks (403).
-    params = [
-        ("api_key", KEYS["EIA_API_KEY"]),
-        ("frequency", "weekly"),
-        ("data[0]", "value"),
-        ("start", (date.today() - timedelta(days=200)).isoformat()),
-        ("sort[0][column]", "period"),
-        ("sort[0][direction]", "asc"),
-        ("length", "500"),
-    ] + [("facets[series][]", code) for code in OIL]
-    with requests.Session(impersonate="chrome") as session:
-        response = session.get("https://api.eia.gov/v2/petroleum/sum/sndw/data/", params=params, timeout=30)
-    response.raise_for_status()
-    body = response.json()
-    if "error" in body and "response" not in body:
-        err = body["error"]
-        raise RuntimeError(err.get("message", err) if isinstance(err, dict) else str(err))
-    by_code = {code: {} for code in OIL}
-    for item in (body.get("response") or {}).get("data") or []:
-        code, day, val = item.get("series"), str(item.get("period") or "")[:10], num(item.get("value"))
-        if code in by_code and day and val is not None:
-            by_code[code][day] = val / 1000
-    rows = []
-    for code, label in OIL.items():
-        points = sorted(by_code[code].items())
-        if len(points) > 1:
-            values = [v for _, v in points]
-            rows.append({"label": label, "unit": "M bbl", "date": points[-1][0],
-                         "value": values[-1], "prev": values[-2], "history": values[-24:]})
-    if not rows:
-        raise RuntimeError("no inventory rows")
+    rows = oil_inventories(KEYS.get("EIA_API_KEY"))
     with lock:
+        if state["oil"] and rows[0]["date"] < state["oil"][0]["date"]:
+            raise RuntimeError("EIA returned an older oil report")
         state["oil"] = rows
 
 
@@ -934,9 +903,7 @@ if __name__ == "__main__":
     if KEYS.get("FRED_API_KEY"):
         obb.user.credentials.fred_api_key = KEYS["FRED_API_KEY"]
         threading.Thread(target=loop, args=("macro", 3600, refresh_macro), daemon=True).start()
-    if KEYS.get("EIA_API_KEY"):
-        obb.user.credentials.eia_api_key = KEYS["EIA_API_KEY"]
-        threading.Thread(target=loop, args=("oil", 3 * 3600, refresh_oil), daemon=True).start()
+    threading.Thread(target=loop, args=("oil", 3 * 3600, refresh_oil), daemon=True).start()
     threading.Thread(target=loop, args=("gas", 3 * 3600, refresh_gas), daemon=True).start()
     stream.start([s for group in ("stocks", "sectors") for s, _ in GROUPS[group]], LIVE_24H)
     print(f"\n  Terminal running at http://127.0.0.1:{PORT}   (Ctrl+C to stop)\n")
