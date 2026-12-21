@@ -23,3 +23,8 @@ OpenBBUserData/
 .vscode/
 .idea/
 .claude/
+
+# The shared watchlist, and the backup and temporary copies made when saving
+watchlist.json
+watchlist.json.bak
+watchlist.json.tmp

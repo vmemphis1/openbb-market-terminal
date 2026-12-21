@@ -33,6 +33,7 @@ from live import KEYS, MACRO, redact, stream, transform
 from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
                        parse_day, to_csv)
 from portfolio import value as portfolio_value
+from watchlist import Watchlist
 
 HERE = Path(__file__).parent
 PORT = int(os.environ.get("PORT", "8700"))
@@ -910,6 +911,37 @@ def api_export():
     return Response(to_csv(lots), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="portfolio-{date.today().isoformat()}.csv"',
         "Cache-Control": "no-store"})
+
+
+# --- watchlist ---------------------------------------------------------------
+# Kept next to the portfolio, so every device that opens the terminal shares it.
+
+watchlist = Watchlist(book.path.with_name("watchlist.json"))
+
+
+class WatchlistChange(BaseModel):
+    add: str | None = Field(default=None, max_length=20)
+    remove: str | None = Field(default=None, max_length=20)
+    start: list[str] | None = Field(default=None, max_length=200)
+
+
+def watchlist_reply(fn, *args, **kwargs):
+    try:
+        return JSONResponse({"symbols": fn(*args, **kwargs)}, headers={"Cache-Control": "no-store"})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise HTTPException(500, f"Couldn't use {watchlist.path.name}: {exc}")
+
+
+@app.get("/api/watchlist")
+def api_watchlist():
+    return watchlist_reply(watchlist.symbols)
+
+
+@app.post("/api/watchlist")
+def api_watchlist_change(body: WatchlistChange):
+    return watchlist_reply(watchlist.change, add=body.add, remove=body.remove, start=body.start)
 
 
 if __name__ == "__main__":

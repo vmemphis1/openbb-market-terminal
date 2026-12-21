@@ -43,7 +43,7 @@ On macOS you can also double-click `start.command`. It opens http://127.0.0.1:87
 
 To open Market Terminal like any other app, without keeping a Terminal window open, double-click `install-app.command` once after the setup above. It adds Market Terminal to the Applications folder in your home folder and opens it.
 
-After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your watchlist and layout are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
+After that, open it from Spotlight or the Dock. It starts the server in the background and opens http://127.0.0.1:8700 in your browser when it's ready, so your layout and chart settings are all still there. OpenBB can take a minute or two to load, so give it a moment before the page opens. Click the Dock icon to bring the page back if you close it. When you're finished, right-click the Dock icon and choose **Quit**, and the server stops too.
 
 - The app reads your API keys from `keys.env`, the same as `start.command`.
 - If you've set `PORT`, `OPENBB_PYTHON`, `PORTFOLIO_FILE` or `EXTRA_ALLOWED_HOSTS` in your shell, the app keeps the values they had when you ran `install-app.command`.
@@ -66,7 +66,7 @@ The script installs what Market Terminal needs and sets up Tailscale if it isn't
 
 - Installing OpenBB takes a while on a Pi, and each start takes a few minutes.
 - Copy `keys.env`, and `portfolio.json` if you use the Portfolio page, into the project folder on the Pi, then run `sudo systemctl restart openbb-market-terminal`.
-- Your watchlist and layout are kept in each browser, so set them up again at the Pi's address.
+- Your watchlist is saved on the Pi, so every device that opens the Pi's address shares it. It starts with the default symbols, so add yours once with `+TICKER`. Your layout and chart settings are kept in each browser, so each screen can have its own.
 - Finnhub allows one live connection per key, so don't run this copy and another one at the same time.
 - To see what the service is doing, run `journalctl -fu openbb-market-terminal` on the Pi.
 - To update, run `git pull` in the project folder, then `bash pi/install.sh` again.
@@ -91,7 +91,9 @@ All three keys are free and optional. Without them the board still runs on the s
 - **Chart**: choose a candle size with the buttons above the chart. Drag to move through time, and older candles load as you go, back to the start of the symbol's history. Scroll or pinch to zoom, and drag the price axis to stretch the price scale. Double-click the chart or press **Reset** to go back to the latest candles. **Log** switches to a logarithmic price scale. The style menu next to the candle sizes changes how prices are drawn, and **Indicators** adds, edits and removes indicators (you can change each one's settings and colour). While the pointer is over the chart, the arrow keys pan, `+` and `-` zoom, and `0` resets. Times on the chart are the exchange's local time.
 - **Layout**: drag the gaps between columns and panels to resize them. Double-click a gap to go back to the default layout.
 
-Your layout, watchlist, last charted symbol, chosen tab and chart settings are saved in your browser's local storage, so each browser keeps its own.
+Your watchlist is saved on your computer in `watchlist.json`, in the same folder as `portfolio.json`, so every browser and device that opens the terminal shares it. Each change keeps the previous version as `watchlist.json.bak`. If the server can't be reached for a moment, changes wait in the browser and are sent when it's back. The first browser to open a new copy of the terminal brings its watchlist along.
+
+Your layout, last charted symbol, chosen tab and chart settings are saved in your browser's local storage, so each browser keeps its own.
 
 ![Chart with Bollinger Bands and MACD, Macro (FRED) panel, SEC filings and earnings calendar](screenshots/indicators-macro.png)
 
@@ -139,7 +141,7 @@ Everything on screen is set near the top of `server.py`:
 
 The port is 8700 by default. Set the `PORT` environment variable to change it.
 
-The portfolio calculations and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_bars`.
+The portfolio calculations, the shared watchlist and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_watchlist test_bars`.
 
 ## Live prices
 
