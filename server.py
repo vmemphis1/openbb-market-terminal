@@ -39,6 +39,7 @@ import uvicorn
 from curl_cffi import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -49,6 +50,7 @@ from oil import oil_inventories
 from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
                        parse_day, to_csv)
 from portfolio import value as portfolio_value
+from sectors import FUNDS, sector_map
 from watchlist import Watchlist
 
 PORT = int(os.environ.get("PORT", "8700"))
@@ -63,9 +65,7 @@ GROUPS = {
     "commodities": [("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper"), ("CL=F", "WTI Crude"),
                     ("BZ=F", "Brent"), ("NG=F", "Nat Gas")],
     "crypto": [("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("SOL-USD", "Solana"), ("XRP-USD", "XRP")],
-    "sectors": [("XLK", "Technology"), ("XLF", "Financials"), ("XLV", "Health Care"), ("XLE", "Energy"),
-                ("XLY", "Cons. Discr."), ("XLP", "Cons. Staples"), ("XLI", "Industrials"),
-                ("XLB", "Materials"), ("XLU", "Utilities"), ("XLRE", "Real Estate"), ("XLC", "Comm. Services")],
+    "sectors": FUNDS,
     "stocks": [(s, s) for s in (
         "AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD NFLX JPM BAC V MA UNH LLY XOM CVX WMT COST "
         "HD PG KO DIS CRM ORCL INTC QCOM BA CAT").split()],
@@ -369,6 +369,7 @@ def loop(name, every, fn):
 
 
 app = FastAPI(docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=HERE / "static"))
 # EXTRA_ALLOWED_HOSTS adds names this server may be reached by, separated by commas, for example
 # a Raspberry Pi's Tailscale names. pi/install.sh sets it.
 EXTRA_HOSTS = [h.strip() for h in os.environ.get("EXTRA_ALLOWED_HOSTS", "").split(",") if h.strip()]
@@ -417,6 +418,32 @@ def health(check_version: bool = False):
 @app.get("/")
 def index():
     return FileResponse(HERE / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(HERE / "icons/favicon.ico", media_type="image/x-icon")
+
+
+@app.get("/favicon.svg")
+def vector_icon():
+    return FileResponse(HERE / "macos/AppIcon.svg", media_type="image/svg+xml")
+
+
+@app.get("/apple-touch-icon.png")
+def touch_icon():
+    return FileResponse(HERE / "icons/apple-touch-icon.png", media_type="image/png")
+
+
+@app.get("/api/sector/{etf}")
+def api_sector(etf: str):
+    etf = etf.upper()
+    if etf not in dict(FUNDS):
+        raise HTTPException(404, "Unknown sector ETF")
+    try:
+        return sector_map(etf)
+    except Exception as exc:
+        raise HTTPException(502, "Could not load ETF holdings from State Street.") from exc
 
 
 @app.get("/api/state")

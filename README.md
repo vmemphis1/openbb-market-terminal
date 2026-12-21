@@ -10,7 +10,7 @@ It shows on one screen:
 - **US large-cap movers**: the top and bottom of a 30-stock list
 - **Interactive chart**: pick the candle size, from 1 second to 1 month, and drag back through the whole history. It draws candles, hollow candles, Heikin Ashi, bars, a line, an area or a baseline, with indicators such as moving averages, Bollinger Bands, VWAP, RSI, MACD, Stochastic and ATR. Key stats, analyst targets and FINRA short interest sit under it
 - **Treasury curve** against a month earlier, plus **Macro** (FRED) and **Energy** (EIA oil and gas inventories) tabs
-- **Sector heat map** of the SPDR sector ETFs
+- **Sector heat map** of the SPDR sector ETFs, with a stock heatmap and chart for each sector
 - **News**: market headlines, headlines for the charted symbol, and SEC filings
 - **Watchlist** and a 10-day **earnings calendar** (US companies over $2B)
 - A scrolling ticker tape and world clocks
@@ -88,7 +88,8 @@ All three keys are free and optional. Without them the board still runs on the s
 ## Using it
 
 - **Command box**: type a ticker and press Enter to chart it. `+TICKER` adds it to the watchlist and `-TICKER` removes it. Press `/` to jump to the box. Tickers use Yahoo symbols, for example `AAPL`, `BHP.AX`, `^GSPC`, `EURUSD=X` or `BTC-USD`.
-- **Click** any row, heat-map tile or tape item to chart it.
+- **Click** a market row or tape item to chart it.
+- **Sectors** opens a stock heatmap when you click a sector. Use the dropdown to switch sectors. Click a stock or a holdings row to chart it, then click the ETF price above the map to return to the fund chart. **All sectors** or **Esc** restores the dashboard.
 - **Chart**: choose a candle size with the buttons above the chart. Drag to move through time, and older candles load as you go, back to the start of the symbol's history. Scroll or pinch to zoom, and drag the price axis to stretch the price scale. Double-click the chart or press **Reset** to go back to the latest candles. **Log** switches to a logarithmic price scale. The style menu next to the candle sizes changes how prices are drawn, and **Indicators** adds, edits and removes indicators (you can change each one's settings and colour). While the pointer is over the chart, the arrow keys pan, `+` and `-` zoom, and `0` resets. Times on the chart are the exchange's local time.
 - **Layout**: drag the gaps between columns and panels to resize them. Double-click a gap to go back to the default layout.
 
@@ -99,6 +100,14 @@ Your layout, last charted symbol, chosen tab and chart settings are saved in you
 ![Chart with Bollinger Bands and MACD, Macro (FRED) panel, SEC filings and earnings calendar](screenshots/indicators-macro.png)
 
 *Chart with Bollinger Bands and MACD, alongside the Macro (FRED), SEC Filings and Earnings tabs.*
+
+### Sector heatmaps
+
+![Technology holdings with the XLK chart and ETF weights](screenshots/sector-map.png)
+
+Each rectangle's area reflects the stock's share of the ETF's equity holdings. The table shows the fund weights reported by State Street. Cash and derivatives are excluded. Color shows the regular session's percentage change from Yahoo Finance. Hover or focus a tile for details. The table includes even the smallest holdings.
+
+The server loads only the sector you open. It caches holdings for six hours and batches stock quotes in groups of up to 20. The visible map checks for updates once a minute. Unavailable quotes show a dash in the table. The browser requests company logos for larger tiles from [LogoAPI](https://logoapi.sh/) and falls back to text if they fail.
 
 ### How far back the chart goes
 

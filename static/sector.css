@@ -1,0 +1,69 @@
+/* A temporary two-column view. The dashboard's saved panel sizes stay intact. */
+main.drill{grid-template-columns:minmax(0,1fr) max(410px,36%);grid-template-rows:minmax(0,1fr) 35%;gap:5px}
+.drill .col:not(.chartCol),.drill .gutter,.drill #s-econ,.drill #research{display:none}
+.drill .chartCol{grid-area:1/2}
+.drill #s-chart{flex:1!important;height:auto!important}
+.drill #stats{grid-template-columns:repeat(2,1fr)}
+.drill #stats div:nth-child(n+5){display:none}
+.drill #title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sectorView{grid-area:1/1/3/2;min-width:0}
+#holdingList{grid-area:2/2;min-width:0}
+#holdingList table{table-layout:fixed;font-size:11px}
+#holdingList td,#holdingList th{overflow:hidden;text-overflow:ellipsis}
+#holdingList :is(td,th):nth-child(2){text-align:left;width:32%}
+#holdingList :is(td,th):nth-child(4){width:20%}
+#holdingList button{padding:0;border:0;background:none}
+#holdingList tr{cursor:pointer}
+#holdingList tr:hover,#holdingList tr.selected{background:#272116}
+#holdingList tr.selected td:first-child{box-shadow:inset 2px 0 var(--amber)}
+.fundbar,.mapline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 8px}
+.fundbar{background:var(--amber);color:black}
+.fundbar button,.fundbar select{font:inherit;font-weight:700;padding:4px 8px;cursor:pointer}
+.fundbar select{border:1px solid #000;color:#000;background:transparent;min-width:0;max-width:100%}
+.fundbar button:hover,.fundbar button:focus-visible{color:white}
+#fundQuote{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mapline{justify-content:space-between;color:#b8b8b8;font-size:11px;min-height:32px}
+#scale{display:flex;align-items:center}
+#scale span{min-width:32px;text-align:center;padding:2px;color:#fff}
+#treemap{position:relative;min-height:0;flex:1;background:#030303;overflow:hidden}
+#treemap .tile{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;
+  border:1px solid #060809;color:white;padding:0;overflow:hidden;font-family:system-ui,sans-serif;line-height:1.16;
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #0005}
+.tile img{border-radius:50%;background:white;object-fit:contain;margin-bottom:.36em;padding:.24em}
+.tile b{font-weight:650}
+.tile span{font-size:.83em;font-weight:500;margin-top:.14em}
+.tile.selected{box-shadow:inset 0 0 0 2px var(--amber)}
+#treemap .tile:is(:hover,:focus-visible,.inspect){outline:2px solid white;outline-offset:-2px;z-index:1;filter:brightness(1.12)}
+#stockInfo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+#mapDate{color:#999}
+#mapMessage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px}
+#mapMessage button{border-color:var(--amber);padding:4px 10px}
+@media(min-width:901px) and (max-width:1150px){
+  main.drill{flex:none;height:calc(100dvh - 68px);min-height:600px}
+  .drill #chartbox{flex:1;height:auto}
+}
+@media(max-width:900px){
+  main.drill{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;display:flex;flex-direction:column;gap:6px}
+  #sectorView{height:78dvh;min-height:480px}
+  #holdingList .body{max-height:44dvh}
+  .drill .chartCol{order:1}
+  .drill #holdingList{order:2}
+  .fundbar,.mapline{gap:5px;padding:5px}
+  .fundbar select{flex:1}
+  #holdingList :is(td,th){padding:3px}
+  #holdingList :is(td,th):nth-child(2){width:25%}
+  #scale span{min-width:27px}
+  .mapline.footer{display:block}
+  .footer span{display:block}
+  header{flex-wrap:wrap;gap:5px}
+  #cmd{width:100%;flex:1 0 165px}
+  #clocks{font-size:10px}
+  #clocks span{margin-right:4px}
+  #status{font-size:10px}
+  main{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:550px){
+  .fundbar select{order:1;flex:1 0 100%}
+  #sectorView{height:82dvh}
+  .drill #charttools{overflow:auto}
+}
