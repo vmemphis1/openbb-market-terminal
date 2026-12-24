@@ -89,6 +89,36 @@ input[type=date]{color-scheme:dark}
 #importmsg ul{margin:4px 0 0 16px;color:var(--dim)}
 #tip{position:fixed;z-index:10;pointer-events:none;background:#111;border:1px solid #444;padding:4px 8px;white-space:pre-line;max-width:340px}
 @media(max-width:1000px){body{height:auto;overflow:auto}main{grid-template-columns:1fr}.col>section{flex:none!important}#s-holdings .body{max-height:70vh}#clocks{display:none}}
+.col{overflow:auto}
+#s-holdings,#s-alloc{min-height:190px}
+#s-add,#s-summary,#s-import{overflow:visible}
+form select,#performance select{background:#111;border:1px solid #444;color:var(--text);font:inherit;padding:4px}
+#performance,#warnings,#balances{padding:5px 9px;border-top:1px solid var(--line);line-height:1.7}
+#performance b,#balances strong{color:var(--amber)}
+#warnings{color:var(--amber);max-height:92px;overflow:auto}
+#tabs{display:flex;gap:4px}
+#tabs button{padding:3px 8px}
+#journal td,#exposure td{border-bottom:1px solid var(--line);padding:6px;text-align:left}
+#journal th,#exposure th{text-align:left}
+#journal small{display:block;color:#aaa;max-width:240px;white-space:normal;overflow-wrap:anywhere}
+#journal td:last-child{position:sticky;right:0;background:var(--panel)}
+#journal td:last-child button{margin:2px}
+#journal .estimate{color:var(--amber)}
+#exposure p{padding:6px}
+#s-add .dim,#s-summary .dim,.kpis i,.kpis span,form label{color:#aaa}
+@media(max-width:1000px){.col{overflow:visible}#s-alloc .body{max-height:45vh}header{flex-wrap:wrap}#status{font-size:10px}}
+#journal td:nth-child(2){min-width:126px}
+#journal td:nth-child(6){min-width:130px}
+#journal td:last-child{min-width:132px}
+@media(max-width:700px){
+  #journal,#journal tbody{display:block}
+  #journal thead{display:none}
+  #journal tr{display:grid;grid-template-columns:1fr 1fr;padding:6px;border-bottom:1px solid #444}
+  #journal td,#journal td:last-child{position:static;border:none;white-space:normal;overflow-wrap:anywhere}
+  #journal td[data-label]::before{display:block;content:attr(data-label);color:#aaa;font-size:11px}
+  #journal td:last-child{grid-column:1/-1}
+  #journal button{padding:5px 12px}
+}
 </style>
 </head>
 <body>
@@ -100,26 +130,40 @@ input[type=date]{color-scheme:dark}
 </header>
 <main>
   <div class="col">
-    <section id="s-summary" style="flex:none"><h2><span>Portfolio</span><label>Currency <select id="base" aria-label="Currency for totals"></select></label></h2><div class="kpis" id="kpis"></div></section>
-    <section id="s-holdings" style="flex:1"><h2><span>Holdings</span><button id="expand" type="button">Expand all</button></h2><div class="body"><table id="holdings"></table></div></section>
+    <section id="s-summary" style="flex:none"><h2><span>Portfolio</span><label>Currency <select id="base" aria-label="Currency for totals"></select></label></h2><div class="kpis" id="kpis"></div>
+      <div id="balances"></div>
+      <div id="performance">
+        <label>Benchmark <select id="benchmark"><option value="^AXJO">ASX 200</option><option value="^GSPC">S&amp;P 500</option></select></label>
+        <span id="returns"></span>
+      </div>
+      <div id="warnings" role="status" hidden></div>
+    </section>
+    <section id="s-holdings" style="flex:1">
+      <h2><span id="tabs"><button data-view="holdings" class="on">Holdings</button><button data-view="journal">Journal</button><button data-view="exposure">ETF exposure</button></span><button id="expand" type="button">Expand all</button></h2>
+      <div class="body"><table id="holdings"></table><table id="journal" hidden></table><div id="exposure" hidden></div></div>
+    </section>
   </div>
   <div class="col">
-    <section id="s-add" style="flex:none"><h2><span id="formtitle">Add holding</span></h2>
+    <section id="s-add" style="flex:none"><h2><span id="formtitle">Investment journal</span></h2>
       <form id="lotform" autocomplete="off" novalidate>
+        <label>Entry<select name="kind"><option value="buy">Buy</option><option value="sell">Sell</option><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option><option value="distribution">Distribution</option><option value="fee">Fee</option></select></label>
+        <label>Date<input name="date" type="date"></label>
         <label>Symbol<input name="symbol" placeholder="AAPL, BHP.AX, BTC-USD" spellcheck="false" maxlength="15"></label>
         <label>Quantity<input name="quantity" type="number" step="any" min="0" inputmode="decimal"></label>
-        <label><span>Buy price <em class="ccy-hint"></em></span><input name="price" type="number" step="any" min="0" inputmode="decimal"></label>
-        <label>Date bought<input name="date" type="date"></label>
+        <label><span>Unit price <em class="ccy-hint"></em></span><input name="price" type="number" step="any" min="0" inputmode="decimal"></label>
+        <label>Amount<input name="amount" type="number" step="any" min="0" inputmode="decimal"></label>
+        <label>Currency<input name="currency" maxlength="3" placeholder="AUD"></label>
         <label><span>Fees <em class="ccy-hint"></em></span><input name="fees" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
         <label>Note<input name="note" maxlength="200"></label>
+        <p class="wide dim" id="help"></p>
         <div id="lookup" class="wide"></div>
-        <div class="wide actions"><button type="submit" class="primary" id="submit">Add holding</button><button type="button" id="cancel" hidden>Cancel</button><span id="formmsg" class="msg" role="status"></span></div>
+        <div class="wide actions"><button type="submit" class="primary" id="submit">Record buy</button><button type="button" id="cancel" hidden>Cancel</button><span id="formmsg" class="msg" role="status"></span></div>
       </form>
     </section>
     <section id="s-alloc" style="flex:1"><h2><span>Allocation</span><span id="alloctabs"></span></h2><div class="body"><div class="bars" id="alloc"></div></div></section>
     <section id="s-import" data-fold style="flex:none"><h2><span>Import and export</span><button type="button" class="fold" aria-controls="importbody"></button></h2>
       <div class="pad fold-body" id="importbody">
-        <p class="dim">Import the CSV from a Yahoo Finance portfolio's Export button, or any CSV with Symbol, Quantity and Purchase Price columns.</p>
+        <p class="dim">CSV imports purchases and exports remaining lots only. Back up portfolio.json for the complete journal.</p>
         <label class="check"><input type="checkbox" id="replace"> Replace current holdings</label>
         <div class="actions"><button type="button" id="importbtn" class="primary">Import CSV</button><a class="btn" href="/api/portfolio/export" download>Export CSV</a><input type="file" id="file" accept=".csv,text/csv,text/plain" hidden></div>
         <div id="importmsg" class="msg" role="status"></div>
@@ -156,29 +200,107 @@ async function api(path, opts){
   return data;
 }
 
+let requestId = 0, loading = false, view = "holdings";
+$("benchmark").value = store.get("pf-benchmark","^AXJO");
+$("benchmark").onchange = () => { store.set("pf-benchmark",$("benchmark").value); load(); };
 async function load(){
-  try{ P = await api(`/api/portfolio?base=${encodeURIComponent(base)}`); render(); }
-  catch(e){ $("status").innerHTML = `<span class="down">● ${esc(P ? "showing old prices: " : "")}${esc(e.message)}</span>`; }
+  const id = ++requestId;
+  loading = true;
+  if(P && (P.base !== base || $("benchmark").value !== P.performance.benchmark)) $("returns").textContent = "Updating…";
+  try{
+    const params = new URLSearchParams({base,benchmark:$("benchmark").value});
+    const result = await api(`/api/portfolio?${params}`);
+    if(id !== requestId) return;
+    P = result; render();
+  }
+  catch(e){
+    if(id !== requestId) return;
+    if(P){
+      $("base").value = base = P.base;
+      $("benchmark").value = P.performance.benchmark;
+      renderSummary();
+    }
+    $("status").innerHTML = `<span class="down">● ${esc(P ? "showing old data: " : "")}${esc(e.message)}</span>`;
+  }finally{ if(id === requestId) loading = false; }
 }
 
 function render(){
   if(!P) return;
-  renderSummary(); renderHoldings(); renderAlloc();
-  const errs = P.errors.join(" | ");
-  $("status").innerHTML = `<span class="up">●</span> prices at ${new Date(P.now*1000).toLocaleTimeString("en-GB")}` +
-    (errs ? `<br><span class="down" title="${esc(errs)}">${esc(errs.length > 140 ? errs.slice(0,140) + "…" : errs)}</span>` : "");
+  renderSummary(); renderHoldings(); renderAlloc(); renderJournal();
+  if(view === "exposure") renderExposure();
+  $("status").textContent = "refreshed " + new Date(P.now*1000).toLocaleTimeString("en-GB");
+  $("warnings").hidden = !P.errors.length;
+  $("warnings").textContent = P.errors.join(" · ");
+  $("replace").disabled = P.journal.some(e => e.kind !== "buy");
+  if($("replace").disabled) $("replace").checked = false;
 }
 
 function renderSummary(){
-  const t = P.totals, B = P.base, n = P.holdings.length, none = !n;
-  const tile = (label, val, sub, c, tip) => `<div${tip ? ` data-tip="${esc(tip)}"` : ""}><i>${label}</i><b class="${c || ""}">${none ? "—" : val}</b>${none ? "" : `<small>${esc(B)}</small>`}<span class="${c || ""}">${none ? "&nbsp;" : sub || "&nbsp;"}</span></div>`;
+  const t = P.totals, B = esc(P.base), p = P.performance;
+  const tile = (label, val, sub, c="") => `<div><i>${label}</i><b class="${c}">${P.journal.length ? val : "—"}</b><small>${B}</small><span>${sub}</span></div>`;
   $("kpis").innerHTML =
-    tile("Value", fmt(t.value,2), `${plural(n,"holding")} · ${plural(t.lots,"lot")}`) +
-    tile("Cost", fmt(t.cost,2), "", "", "What you paid, including fees. Foreign purchases are converted at the exchange rate on the day you bought.") +
-    tile("P&amp;L", sign(t.pnl,2), pc(t.pnl_pct), cls(t.pnl)) +
-    tile("Today", sign(t.day,2), pc(t.day_pct), cls(t.day), "Change since the previous close") +
-    (t.foreign ? tile("Currency effect", sign(t.fx_effect,2), "", cls(t.fx_effect),
-      `Part of the P&L that comes from exchange rate moves since each purchase. Lots without a purchase date count none.`) : "");
+    tile("Portfolio incl. cash",fmt(t.nav,2),`Net funding ${fmt(t.net,2)}`) +
+    tile("Cash",fmt(t.cash,2),`Distributions ${fmt(t.income,2)}`) +
+    tile("Unrealized",sign(t.pnl,2),`Open cost ${fmt(t.cost,2)} · ${pc(t.pnl_pct)}`,cls(t.pnl)) +
+    tile("Realized · FIFO",sign(t.realized,2),`Separate fees ${fmt(t.fees,2)}`,cls(t.realized));
+  $("balances").hidden = !P.journal.length;
+  $("balances").innerHTML = "<strong>Cash</strong> " + P.cash.map(c => `${esc(c.currency)} ${fmt(c.amount,2)}`).join(" · ") +
+    ` &nbsp; | &nbsp; Net gain ${sign(t.gain,2)} ${B} · Open holdings today ${sign(t.day,2)} · FX since purchase ${sign(t.fx_effect,2)}`;
+  $("returns").innerHTML = ` · Modified Dietz since ${day(p.start) || "—"} · Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
+    <br><span class="dim">Same cash flows · Price index excludes dividends${p.benchmark_date ? " · " + day(p.benchmark_date) : ""}${p.estimated ? " · Estimated using prior closes" : ""}</span>
+    ${p.error ? `<span class="down">${esc(p.error)}</span>` : ""}`;
+}
+
+function showView(name){
+  view = name;
+  document.querySelectorAll("[data-view]").forEach(b => {
+    $(b.dataset.view).hidden = b.dataset.view !== name;
+    b.classList.toggle("on",b.dataset.view === name);
+  });
+  $("expand").hidden = name !== "holdings" || !P?.holdings.length;
+  if(name === "exposure" && P) renderExposure();
+}
+
+function renderJournal(){
+  const B = esc(P.base);
+  const rows = [...P.journal].reverse().map(e => {
+    const details = e.quantity ? `${qty(e.quantity)} × ${fmt(e.price)} ${esc(e.quote_unit)}${e.fees ? " + fee " + fmt(e.fees,2) : ""}` : "";
+    const estimate = e.fx_date && e.fx_date !== e.date;
+    const fx = e.iso === P.base ? "1" : e.fx ? fmt(e.fx,5) : "Missing";
+    return `<tr><td>${day(e.date) || "Undated"}<small>${cap(e.kind)}</small></td>
+      <td>${esc(e.symbol || e.currency)}<small>${details}</small><small>${esc(e.note)}</small></td>
+      <td data-label="Cash change">${sign(e.cash_change,2)} ${esc(e.iso)}<small>${e.kind === "buy" && e.external ? "Auto deposit +" + fmt(e.external,2) : ""}</small></td>
+      <td data-label="Balance">${fmt(e.balance,2)} ${esc(e.iso)}</td>
+      <td data-label="FX to ${B}" class="${estimate || !e.fx ? "estimate" : ""}">${fx}${estimate ? "<br>Est. " + day(e.fx_date) : ""}</td>
+      <td data-label="Realized ${B}" class="${cls(e.realized_base)}">${sign(e.realized_base,2)}${e.kind === "sell" ? `<small>Basis ${fmt(e.basis_base,2)} · Local gain ${sign(e.realized,2)} ${esc(e.iso)}</small>` : ""}</td>
+      <td><button data-edit="${esc(e.id)}">Edit</button><button data-del="${esc(e.id)}">Delete</button></td></tr>`;
+  }).join("");
+  $("journal").innerHTML = `<thead><tr><th>Date</th><th>Entry</th><th>Cash change</th><th>Balance</th><th>FX to ${B}</th><th>Realized ${B}</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td class="empty" colspan="7">Record a deposit or purchase to start your journal.</td></tr>'}</tbody>`;
+}
+
+async function renderExposure(){
+  const snapshot = P, panel = $("exposure");
+  const supported = P.holdings.filter(h => P.funds.includes(h.symbol));
+  panel.innerHTML = '<p class="dim">State Street sector ETFs only · Top stocks by share of priced holdings, excluding cash. Other funds have no coverage here.</p>';
+  if(!supported.length){
+    panel.innerHTML += `<p>No supported ETFs held. Coverage includes ${P.funds.map(esc).join(", ")}.</p>`;
+    return;
+  }
+  panel.innerHTML += '<p id="fetching">Loading fund weights…</p>';
+  const results = await Promise.all(supported.map(async h => {
+    try{
+      const fund = await api("/api/sector/" + encodeURIComponent(h.symbol));
+      const total = fund.stocks.reduce((sum,s) => sum+s.weight,0);
+      const asOf = Date.parse(String(fund.holdingsDate).replace(/^as of\s+/i,""));
+      const age = Math.round((Date.parse(snapshot.performance.end) - asOf) / 86400000);
+      if(fund.etf !== h.symbol || fund.stale || !(age >= 0 && age <= 7 && total >= 90 && total <= 101)) throw Error();
+      const rows = fund.stocks.slice(0,10).map(s => `<tr><td>${esc(s.symbol)}</td><td>${esc(s.name)}</td><td>${fmt(s.weight,2)}%</td><td>${h.weight == null ? "—" : fmt(h.weight*s.weight/100,2)+"%"}</td></tr>`).join("");
+      return `<p>${esc(h.symbol)} · ${esc(fund.holdingsDate)} · Listed stock coverage ${fmt(total,1)}%</p>
+        <table><thead><tr><th>Stock</th><th>Name</th><th>Of ETF</th><th>Via ETF</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }catch{ return `<p class="down">${esc(h.symbol)} weights unavailable, stale or incomplete.</p>`; }
+  }));
+  if(snapshot === P && $("fetching")) $("fetching").outerHTML = results.join("");
 }
 
 const COLS = [["symbol","Symbol"],["name","Name"],["currency","Ccy"],["quantity","Qty"],["avg_cost","Avg cost"],["last","Last"],
@@ -195,14 +317,15 @@ function sorted(list){
 }
 
 function pnlTip(x, h){
-  if(x.pnl_base == null || h.iso === P.base) return "";
+  if(h.iso === P.base || x.pnl == null) return "";
+  if(x.pnl_base == null) return `Missing FX. In ${h.currency}: ${sign(x.pnl,2)} (${pc(x.pnl_pct)})`;
   return [`From the price: ${sign(x.pnl_base - x.fx_effect,2)} ${P.base}`, `From the exchange rate: ${sign(x.fx_effect,2)} ${P.base}`,
     `In ${h.currency}: ${sign(x.pnl,2)} (${pc(x.pnl_pct)})`].join("\n");
 }
 
 function holdingRow(h){
   const o = open.has(h.symbol), tip = pnlTip(h, h);
-  return `<tr class="h${h.priced ? "" : " unpriced"}" data-h="${esc(h.symbol)}" tabindex="0" aria-expanded="${o}"${h.priced ? "" : ` data-tip="No price from Yahoo Finance for ${esc(h.symbol)}"`}>` +
+  return `<tr class="h${h.priced ? "" : " unpriced"}" data-h="${esc(h.symbol)}" tabindex="0" aria-expanded="${o}"${h.priced ? "" : ` data-tip="No price or current FX for ${esc(h.symbol)}"`}>` +
     `<td><span class="tw">${o ? "▾" : "▸"}</span>${esc(h.symbol)}</td><td class="nm" title="${esc(h.name)}">${esc(h.name)}</td><td class="l">${esc(h.currency)}</td>` +
     `<td>${qty(h.quantity)}</td><td>${fmt(h.avg_cost)}</td><td>${fmt(h.last)}</td><td class="${cls(h.pct)}">${pc(h.pct)}</td>` +
     `<td>${fmt(h.value_base,2)}</td><td class="${cls(h.pnl_base)}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${sign(h.pnl_base,2)}</td>` +
@@ -213,13 +336,13 @@ function lotRows(h){
   const foreign = h.iso && h.iso !== P.base;
   return h.lots.map(l => {
     const extra = [l.fees ? `fees ${fmt(l.fees,2)}` : "", l.note].filter(Boolean).join(" · ");
-    const info = [`Bought ${qty(l.quantity)} at ${fmt(l.price)} ${h.currency}` + (l.fees ? ` plus ${fmt(l.fees,2)} fees` : "") + (l.date ? ` on ${day(l.date)}` : ""),
-      foreign && l.fx_buy ? (l.date ? `${P.base} per ${h.iso}: ${fmt(l.fx_buy,4)} then, ${fmt(h.fx_now,4)} now` : `No purchase date, so today's exchange rate is used for the cost`) : ""].filter(Boolean).join("\n");
+    const info = [`${qty(l.quantity)} remaining at ${fmt(l.price)} ${h.currency}` + (l.fees ? ` plus ${fmt(l.fees,2)} fees` : "") + (l.date ? ` on ${day(l.date)}` : ""),
+      foreign ? (l.fx_buy ? `${P.base} per ${h.iso}: ${fmt(l.fx_buy,4)} then, ${fmt(h.fx_now,4)} now` : "Missing historical FX") : ""].filter(Boolean).join("\n");
     const tip = pnlTip(l, h);
     return `<tr class="lot"><td data-tip="${esc(info)}">${l.date ? day(l.date) : "no date"}</td><td class="nm" title="${esc(extra)}">${esc(extra)}</td><td></td>` +
       `<td>${qty(l.quantity)}</td><td>${fmt(l.price)}</td><td></td><td></td><td>${fmt(l.value_base,2)}</td>` +
       `<td class="${cls(l.pnl_base)}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${sign(l.pnl_base,2)}</td><td class="${cls(l.pnl_pct_base)}">${pc(l.pnl_pct_base)}</td>` +
-      `<td><button type="button" data-edit="${esc(l.id)}">Edit</button><button type="button" data-del="${esc(l.id)}">Delete</button></td></tr>`;
+      `<td><button type="button" data-edit="${esc(l.id)}">Edit buy</button><button type="button" data-del="${esc(l.id)}">Delete buy</button></td></tr>`;
   }).join("") + `<tr class="lot act"><td colspan="11"><button type="button" data-addlot="${esc(h.symbol)}">Add lot</button><button type="button" data-chart="${esc(h.symbol)}">Open chart</button></td></tr>`;
 }
 
@@ -227,14 +350,14 @@ function renderHoldings(){
   const B = P.base;
   const head = `<thead><tr>${COLS.map(([k,n]) => `<th data-k="${k}" class="${TEXT_COLS.has(k) ? "l" : ""}${sortBy.k === k ? " sorted" : ""}">` +
     `${esc(n)}${["value_base","pnl_base"].includes(k) ? " " + esc(B) : ""}${sortBy.k === k ? (sortBy.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>`;
-  $("expand").hidden = !P.holdings.length;
+  $("expand").hidden = view !== "holdings" || !P.holdings.length;
   if(!P.holdings.length){
-    $("holdings").innerHTML = head + `<tbody><tr><td colspan="11" class="empty">No holdings yet. Add one with the form, or import a CSV exported from Yahoo Finance.</td></tr></tbody>`;
+    $("holdings").innerHTML = head + `<tbody><tr><td colspan="11" class="empty">No open holdings. Add one with the form, or import a CSV exported from Yahoo Finance.</td></tr></tbody>`;
     return;
   }
   const t = P.totals;
   $("holdings").innerHTML = head + `<tbody>${sorted(P.holdings).map(h => holdingRow(h) + (open.has(h.symbol) ? lotRows(h) : "")).join("")}</tbody>` +
-    `<tfoot><tr><td>Total</td><td colspan="6"></td><td>${fmt(t.value,2)}</td><td class="${cls(t.pnl)}">${sign(t.pnl,2)}</td><td class="${cls(t.pnl_pct)}">${pc(t.pnl_pct)}</td><td></td></tr></tfoot>`;
+    `<tfoot><tr><td>${t.unpriced.length ? "Priced only" : "Total"}</td><td colspan="6"></td><td>${fmt(t.value,2)}</td><td class="${cls(t.pnl)}">${sign(t.pnl,2)}</td><td class="${cls(t.pnl_pct)}">${pc(t.pnl_pct)}</td><td></td></tr></tfoot>`;
   $("expand").textContent = P.holdings.every(h => open.has(h.symbol)) ? "Collapse all" : "Expand all";
 }
 
@@ -262,7 +385,7 @@ function applyFolds(){
 }
 function saveOpen(){ store.set("pf-open", [...open]); }
 function toggle(sym){ open.has(sym) ? open.delete(sym) : open.add(sym); saveOpen(); renderHoldings(); }
-function findLot(id){ for(const h of P?.holdings || []) for(const l of h.lots) if(l.id === id) return l; }
+function findLot(id){ return P?.journal.find(e => e.id === id); }
 
 // --- add / edit form ---
 let msgTimer = 0;
@@ -272,17 +395,38 @@ function msg(text, err){
   if(text && !err) msgTimer = setTimeout(() => $("formmsg").textContent = "", 5000);
 }
 function hints(currency){ document.querySelectorAll(".ccy-hint").forEach(e => e.textContent = currency ? ccyName(currency) : ""); }
-function resetForm(){
-  editing = null; form.reset(); hints(""); $("lookup").innerHTML = "";
-  $("formtitle").textContent = "Add holding"; $("submit").textContent = "Add holding"; $("cancel").hidden = true;
+function isTrade(){ return ["buy","sell"].includes(form.kind.value); }
+function fields(){
+  const k = form.kind.value, trade = isTrade();
+  for(const name of ["quantity","price","fees"]) form[name].closest("label").hidden = !trade;
+  for(const name of ["currency","amount"]) form[name].closest("label").hidden = trade;
+  form.symbol.closest("label").hidden = !trade && k !== "distribution";
+  $("lookup").hidden = !trade;
+  $("submit").textContent = editing ? "Save changes" : "Record " + k;
+  $("help").textContent = ({
+    buy:"Use quote units for prices and fees. Unfunded buys assume a matching deposit. Add a date for returns.",
+    sell:"Oldest lots sell first (FIFO). Enter fees in quote units. Net proceeds stay in that currency.",
+    distribution:"Enter total cash received in major currency units. Record reinvestment separately as a buy.",
+    fee:"Enter a positive standalone fee. Trade fees belong on the buy or sale.",
+    deposit:"Enter a positive deposit in major units. Each currency has a separate cash balance.",
+    withdrawal:"Enter a positive amount to take out of this currency balance."
+  })[k];
 }
+function resetForm(){
+  editing = null; ++lookupSeq; form.reset(); hints(""); $("lookup").innerHTML = "";
+  form.kind.disabled = false; form.currency.value = base; form.date.value = form.date.max;
+  $("formtitle").textContent = "Investment journal"; $("cancel").hidden = true;
+  fields();
+}
+form.kind.onchange = () => { fields(); lookup(); msg(""); };
 function startEdit(id){
   const l = findLot(id); if(!l) return;
   resetForm(); editing = l;
-  for(const k of ["symbol","quantity","price","date","note"]) form[k].value = l[k] ?? "";
-  form.fees.value = l.fees || "";
-  $("formtitle").textContent = `Edit ${l.symbol} lot`; $("submit").textContent = "Save changes"; $("cancel").hidden = false; msg("");
-  lookup(); $("s-add").scrollIntoView({block:"nearest"}); form.quantity.focus();
+  for(const k of ["kind","symbol","quantity","price","fees","date","note","currency","amount"]) form[k].value = l[k] ?? "";
+  form.kind.disabled = true; fields();
+  $("formtitle").textContent = l.kind === "buy" ? "Edit original purchase" : "Edit " + l.kind;
+  $("cancel").hidden = false; msg("");
+  lookup(); $("s-add").scrollIntoView({block:"nearest"}); form.date.focus();
 }
 function startAdd(sym){
   resetForm(); form.symbol.value = sym; msg(""); lookup();
@@ -291,7 +435,7 @@ function startAdd(sym){
 
 async function lookup(){
   const sym = form.symbol.value.trim().toUpperCase(), d = form.date.value, seq = ++lookupSeq;
-  if(!SYMBOL.test(sym)){ $("lookup").innerHTML = ""; hints(""); return; }
+  if(!isTrade() || !SYMBOL.test(sym)){ $("lookup").innerHTML = ""; hints(""); return; }
   $("lookup").innerHTML = `Looking up ${esc(sym)}…`;
   try{
     const r = await api(`/api/lookup?symbol=${encodeURIComponent(sym)}${d ? `&day=${d}` : ""}`);
@@ -314,28 +458,37 @@ form.addEventListener("keydown", e => { if(e.key === "Escape" && editing){ reset
 form.addEventListener("submit", async e => {
   e.preventDefault();
   const num = v => v.trim() === "" ? null : Number(v), sym = form.symbol.value.trim().toUpperCase();
-  const body = {symbol: sym, quantity: num(form.quantity.value), price: num(form.price.value), date: form.date.value || null,
-                fees: num(form.fees.value), note: form.note.value};
-  if(!SYMBOL.test(sym)) return msg("Enter a Yahoo symbol, for example AAPL or BHP.AX.", true);
-  if(!(body.quantity > 0)) return msg("Enter how many units you bought.", true);
-  if(body.price == null || !(body.price >= 0)) return msg("Enter the price you paid per unit.", true);
-  const was = editing;
+  const kind = form.kind.value, was = editing;
+  const body = {date:form.date.value || null,note:form.note.value};
+  if(kind !== "buy" && !body.date) return msg("Choose a date.",true);
+  if(isTrade() || kind === "distribution"){
+    if(!SYMBOL.test(sym)) return msg("Enter a Yahoo symbol.",true);
+    body.symbol = sym;
+  }
+  if(isTrade()){
+    Object.assign(body,{quantity:num(form.quantity.value),price:num(form.price.value),fees:num(form.fees.value)});
+  }else{
+    Object.assign(body,{amount:num(form.amount.value),currency:form.currency.value.trim()});
+  }
+  if(kind !== "buy") body.kind = kind;
+  const path = kind === "buy" ? "lots" : "events";
   $("submit").disabled = true;
   try{
-    if(was) await api(`/api/portfolio/lots/${encodeURIComponent(was.id)}`, {method:"PUT", body});
-    else await api("/api/portfolio/lots", {method:"POST", body});
+    await api(`/api/portfolio/${path}${was ? "/" + encodeURIComponent(was.id) : ""}`,{method:was ? "PUT":"POST",body});
   }catch(err){ return msg(cap(err.message) + ".", true); }
   finally{ $("submit").disabled = false; }
   resetForm();
-  msg(was ? `Saved ${sym}.` : `Added ${qty(body.quantity)} ${sym}.`);
+  msg(cap(kind) + " saved.");
+  if(kind !== "buy") showView("journal");
   await load();
 });
 
 async function remove(id){
   const l = findLot(id); if(!l) return;
-  if(!confirm(`Delete the lot of ${qty(l.quantity)} ${l.symbol}${l.date ? ` bought ${day(l.date)}` : ""}?`)) return;
-  try{ await api(`/api/portfolio/lots/${encodeURIComponent(id)}`, {method:"DELETE"}); }
-  catch(e){ alert(cap(e.message) + "."); }
+  if(!confirm(`Delete original ${l.kind} of ${qty(l.quantity ?? l.amount)} ${l.symbol || l.currency} ${day(l.date)}? This recalculates all later entries.`)) return;
+  const path = l.kind === "buy" ? "lots" : "events";
+  try{ await api(`/api/portfolio/${path}/${encodeURIComponent(id)}`, {method:"DELETE"}); }
+  catch(e){ return alert(cap(e.message) + "."); }
   if(editing?.id === id) resetForm();
   load();
 }
@@ -366,7 +519,8 @@ $("file").addEventListener("change", async () => {
 document.addEventListener("click", e => {
   const t = e.target, on = sel => t.closest(sel);
   let el;
-  if((el = on("[data-edit]"))) startEdit(el.dataset.edit);
+  if((el = on("[data-view]"))) showView(el.dataset.view);
+  else if((el = on("[data-edit]"))) startEdit(el.dataset.edit);
   else if((el = on("[data-del]"))) remove(el.dataset.del);
   else if((el = on("[data-addlot]"))) startAdd(el.dataset.addlot);
   else if((el = on("[data-chart]"))){ store.set("symbol", el.dataset.chart); location.href = "/"; }
@@ -384,7 +538,7 @@ document.addEventListener("click", e => {
   }
   else if((el = on("tr.h"))) toggle(el.dataset.h);
 });
-applyFolds();
+applyFolds(); resetForm();
 $("holdings").addEventListener("keydown", e => {
   const row = e.target.closest("tr.h");
   if(row && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); toggle(row.dataset.h); document.querySelector(`tr.h[data-h="${CSS.escape(row.dataset.h)}"]`)?.focus(); }
@@ -394,7 +548,7 @@ $("expand").addEventListener("click", () => {
   open = new Set(all ? [] : P.holdings.map(h => h.symbol)); saveOpen(); renderHoldings();
 });
 $("base").innerHTML = [...new Set([...BASES, base])].map(c => `<option${c === base ? " selected" : ""}>${c}</option>`).join("");
-$("base").addEventListener("change", e => { base = e.target.value; store.set("pf-base", base); $("status").textContent = "loading…"; load(); });
+$("base").addEventListener("change", e => { base = e.target.value; if(!editing && isTrade()) form.currency.value = base; store.set("pf-base", base); $("status").textContent = "loading…"; load(); });
 {
   const tip = $("tip");
   const place = e => {
@@ -424,8 +578,8 @@ function clocks(){
 setInterval(clocks, 1000); clocks();
 document.addEventListener("visibilitychange", clocks);
 load();
-setInterval(() => { if(!document.hidden) load(); }, 30000);
-document.addEventListener("visibilitychange", () => { if(!document.hidden) load(); });
+setInterval(() => { if(!document.hidden && !loading) load(); }, 30000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden && !loading) load(); });
 </script>
 </body>
 </html>

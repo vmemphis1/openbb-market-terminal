@@ -15,7 +15,7 @@ It shows on one screen:
 - **Watchlist** and a 10-day **earnings calendar** (US companies over $2B)
 - A scrolling ticker tape and world clocks
 
-A second page, **Portfolio**, tracks what you own: add each purchase with the price you paid, and it shows the P&L for every holding and for the whole portfolio, in Australian dollars or another currency you choose. It can import a portfolio exported from Yahoo Finance.
+The **Portfolio** page tracks trades, cash, income, fees and investment returns in Australian dollars or another currency you choose. It can import purchases from Yahoo Finance.
 
 Not affiliated with or endorsed by OpenBB.
 
@@ -125,20 +125,33 @@ One-second crypto candles come from Binance's public market data and are priced 
 
 ## Portfolio
 
-Open it with the **Portfolio** link at the top of the page, or go to http://127.0.0.1:8700/portfolio.
+Open **Portfolio** from Markets or go to http://127.0.0.1:8700/portfolio. This is a local journal. Entries never place orders or connect to a broker.
 
-![Portfolio page](screenshots/portfolio.png)
+### Record a transaction
 
-- **Add a holding**: enter the Yahoo symbol, the quantity, the price you paid per unit and, ideally, the date you bought. After you type the symbol, the form shows the company name and the currency it trades in, which is the currency to enter the price in. **Use this price** fills in the closing price on the date you entered, or the latest price if you left the date empty. Fees are optional and count towards the cost.
-- **Several purchases of the same stock** are kept as separate lots and shown as one holding with an average cost. Click a holding to see its lots, and to edit or delete one.
-- **P&L** is shown in the currency picked at the top (Australian dollars to start with). For holdings in another currency, the cost is converted at the exchange rate on the day you bought and the value at today's rate, so the P&L includes currency moves. **Currency effect** shows how much of the P&L came from exchange rates, and hovering over a holding's P&L splits it into price and currency. A purchase without a date is converted at today's rate for both.
-- **Today** is the change since the previous close. The **Allocation** panel shows how the portfolio is split by holding or by currency.
-- **Import from Yahoo Finance**: open your portfolio on the Yahoo Finance website, choose **Export**, and import the downloaded CSV with **Import CSV**. Rows without a quantity or purchase price, such as watchlist-only rows, are skipped and listed. Other CSV files work too if they have Symbol, Quantity and Purchase Price columns (dates such as 15/03/2024 are read day first). Tick **Replace current holdings** to start over from the file instead of adding to what is there.
-- **Export CSV** downloads your holdings in the same layout as a Yahoo Finance export, as a backup or to move them elsewhere.
+1. Select **Deposit** to record cash, then **Buy** to enter the Yahoo symbol, date, quantity, price per unit and optional brokerage. Trade prices and fees use Yahoo quote units, including pence for GBp. Check the suggested closing price against your actual trade.
+2. Use **Sell** for a partial or full sale. **Holdings** shows the remaining lots. **Journal** shows all original entries, including closed purchases, newest first. Editing a buy changes the original quantity and fees. Changes recalculate all later balances and sales. A sale cannot exceed the quantity held on that date.
+3. For **Distribution**, enter the symbol and total cash received. Record any reinvestment as another buy. Use **Fee** for a separate expense and **Withdrawal** for cash removed. Enter positive amounts in major currency units (e.g. GBP, even for a GBp stock).
+4. Choose the reporting currency (initially AUD) and the ASX 200 or S&P 500 benchmark. These choices affect the report only.
 
-Prices come from Yahoo Finance and refresh every 30 seconds while the portfolio is visible and when you return to the tab. London prices are in pence (GBp), as on Yahoo, so enter what you paid in pence too.
+For example, deposit AUD 1,000 and buy 5 units at AUD 100 with AUD 5 brokerage. Selling 2 at AUD 110 with AUD 1 brokerage realizes AUD 17. The remaining 3 units cost AUD 303. After a distribution of AUD 20, a separate fee of AUD 5 and a withdrawal of AUD 100, cash is AUD 629. At AUD 115 per unit, unrealized gain is AUD 42 and the portfolio is worth AUD 974.
 
-Holdings are saved on your computer in `portfolio.json` next to `server.py`, not in the browser, so every browser sees the same portfolio. Each change keeps the previous version as `portfolio.json.bak`. Both files are in `.gitignore`. To keep the file somewhere else, set the `PORTFOLIO_FILE` environment variable to its path. Sales are not tracked: when you sell, edit or delete the lot.
+### Accounting and data limits
+
+- **First in, first out (FIFO)** by symbol. Purchase fees are split in proportion to units. Realized gain is sale proceeds less sale fees and the consumed purchase costs. Unrealized gain uses remaining costs. This is a tracking convention. Taxes, splits, other corporate actions and return-of-capital adjustments are outside the model.
+- **Cash** stays in separate currency balances. There is no automatic currency exchange. Buys consume available cash in the trade currency. Any shortfall generates a visible assumed deposit on the purchase date, so old purchases work without fabricated cash debt. Record actual deposits before or on purchase dates to replace these assumptions. Sales and distributions add cash. Fees and withdrawals reduce it. Negative balances are flagged and block returns.
+- **Ordering** uses calendar dates, with undated purchases first as estimated opening lots. On the same day, deposits precede distributions, buys, sales, fees and withdrawals in that order. Ties within a type keep file order. If a same-day sale funded a buy, check for an assumed deposit.
+- **FX** comes from Yahoo daily data in exchange-local dates. Foreign costs use purchase-date rates, sale proceeds use sale-date rates and other cash entries use their own dates. These are market proxies for execution rates. The latest earlier close up to seven calendar days old is marked estimated with its date. Missing history, including before the first observation, leaves affected amounts and returns blank. Spot FX only values current assets and cash. Trade currency is inferred from the latest Yahoo quote, including for sold symbols. An unavailable currency can therefore prevent rebuilding the cash ledger.
+- **Net gain** is current holdings plus cash less net external funding. It includes cash FX movements, distributions and expenses. The daily change and allocation use priced open positions only. Daily change uses current FX for both prices. Portfolio quotes refresh every 30 seconds while visible. FX and index history are cached for 15 minutes. Market sessions and the latest prices may be asynchronous or intraday.
+- **Modified Dietz** is a cumulative, approximate return from the first entry through the server's current date. Starting from zero, divide net gain by the sum of signed external flows weighted by the fraction of calendar days remaining. A first-day deposit has weight one and a final-day withdrawal has weight zero. Deposits (including assumed ones) and withdrawals are external. Trades, income and fees are internal. The estimate can be sensitive to large flows and volatility. It requires dated entries, positive weighted capital, complete valuations and FX, and open quotes no more than seven days old. See the [GIPS handbook, calculation methodology](https://www.gipsstandards.org/wp-content/uploads/2021/04/gips-standards-handbook-firms.pdf#page=111).
+- **Benchmark** invests the identical dated flows in fractional units of a price index (Yahoo `^AXJO` in AUD or `^GSPC` in USD) converted to the selected currency. It uses the same denominator. The difference is portfolio minus benchmark in percentage points. The index excludes dividends and trading costs, while portfolio results include recorded income and costs. Prior closes within seven days are labelled as estimates. Missing index data, missing benchmark FX or a withdrawal larger than the hypothetical investment leaves the comparison unavailable.
+- **ETF exposure** uses the existing State Street sector fund list and workbooks on demand. It shows the top ten stocks per supported ETF. “Via ETF” multiplies the fund's share of priced holdings by the reported stock weight. Cash, unsupported funds and direct holdings are excluded from the look-through calculation. A stale feed, missing or old report date (over seven days), or listed stock coverage outside 90–101% hides that breakdown. Weights are never rescaled.
+
+### Storage, import and backup
+
+The server shares `portfolio.json` next to `server.py` across browsers. Override its location with `PORTFOLIO_FILE`. Reading a legacy file leaves it untouched. Purchases stay in `lots`. Saving a non-purchase adds `events` and sets version 2. Writes keep the previous file as `portfolio.json.bak` and replace the file atomically. **Back up the full JSON separately before switching versions.** Older servers ignore events and can discard them on write.
+
+**Import CSV** accepts Yahoo Finance exports or files with Symbol, Quantity and Purchase Price columns. Dates such as 15/03/2024 are read day first. Review skipped rows and undated purchases. **Replace current holdings** is disabled while non-purchase events exist. **Export CSV** contains open lots with their remaining fees only. Use JSON for a complete backup.
 
 ## Customising
 
@@ -151,7 +164,7 @@ Everything on screen is set near the top of `server.py`:
 
 The port is 8700 by default. Set the `PORT` environment variable to change it.
 
-The portfolio calculations, the shared watchlist and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_watchlist test_bars`.
+The portfolio calculations, the shared watchlist and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_journal test_watchlist test_bars`.
 
 ## Live prices
 

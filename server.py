@@ -47,9 +47,9 @@ from bars import (DAY, INTERVALS, binance_candles, binance_pair, clean, four_hou
                   offset, window_end)
 from live import KEYS, MACRO, redact, stream, transform
 from oil import oil_inventories
-from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_lot, close_on, money, parse_csv,
+import journal
+from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_event, clean_lot, parse_csv,
                        parse_day, to_csv)
-from portfolio import value as portfolio_value
 from sectors import FUNDS, sector_map
 from watchlist import Watchlist
 
@@ -776,16 +776,20 @@ def epoch(day):
 
 
 def daily_closes(symbol, start):
-    """[(YYYY-MM-DD, close)] from start to today, oldest first."""
+    """Daily FX or index observations in exchange-local dates, oldest first."""
     def load():
-        _, bars = chart(symbol, interval="1d", period1=epoch(start), period2=int(time.time()))
-        return [(bar["t"][:10], bar["c"]) for bar in bars]
-    return cached(("closes", symbol, start.isoformat()), 6 * 3600, load)
+        meta, rows = yahoo(symbol, interval="1d", period1=epoch(start), period2=int(time.time()))
+        zone = zone_of(meta)
+        closes = {datetime.fromtimestamp(stamp, zone).date().isoformat(): close
+                  for stamp, _, _, _, close, _ in rows if close and close > 0}
+        if not closes:
+            raise ValueError("no closes")
+        return sorted(closes.items())
+    return cached(("closes", symbol, start.isoformat()), 900, load)
 
 
 def fx_pair(iso, base, fetch):
-    """fetch(Yahoo FX symbol) for the iso/base pair, or for base/iso if Yahoo has no
-    direct pair. Returns (result, inverted): inverted results need 1/x."""
+    """Try the inverse pair when the direct pair is unavailable."""
     try:
         return fetch(f"{iso}{base}=X"), False
     except Exception:
@@ -793,36 +797,47 @@ def fx_pair(iso, base, fetch):
 
 
 def fx_rates(isos, base, starts):
-    """Today's rate per currency, and the daily history from starts[iso] when given."""
+    """Spot and historical availability are independent."""
+    def spot(symbol):
+        q = cached(("q", symbol), 60, lambda: quote(symbol))
+        if q["last"] <= 0 or (date.today() - date.fromisoformat(q["date"])).days > 7:
+            raise ValueError("invalid or stale FX")
+        return q["last"]
+
     def one(iso):
         if iso == base:
-            return iso, 1.0, None, None
+            return iso, 1.0, [], []
+        now, history, issues = None, [], []
         try:
-            last, inverse = fx_pair(iso, base, lambda s: cached(("q", s), 60, lambda: quote(s))["last"])
+            last, inverse = fx_pair(iso, base, spot)
             now = 1 / last if inverse else last
         except Exception:
-            return iso, None, None, f"no {base} rate for {iso}"
-        if iso not in starts:
-            return iso, now, None, None
-        try:
-            series, inverse = fx_pair(iso, base, lambda s: daily_closes(s, starts[iso]))
-            return iso, now, [(d, 1 / c if inverse else c) for d, c in series if c], None
-        except Exception:
-            return iso, now, None, f"no {iso} rate history: today's rate used for the cost"
+            issues.append(f"No current {iso}/{base} rate")
+        if iso in starts:
+            try:
+                series, inverse = fx_pair(iso, base, lambda s: daily_closes(s, starts[iso]))
+                history = [(d, 1 / c if inverse else c) for d, c in series if c and c > 0]
+            except Exception:
+                issues.append(f"No {iso}/{base} FX history")
+        return iso, now, history, issues
 
     return list(pool.map(one, isos))
 
 
+BENCHMARKS = {"^AXJO": "AUD", "^GSPC": "USD"}
+
+
 @app.get("/api/portfolio")
-def api_portfolio(base: str = "AUD"):
+def api_portfolio(base: str = "AUD", benchmark: str = "^AXJO"):
     base = base.upper()
-    if not CURRENCY_RE.match(base):
-        raise HTTPException(400, "bad currency")
+    if not CURRENCY_RE.fullmatch(base) or benchmark not in BENCHMARKS:
+        raise HTTPException(400, "bad currency or benchmark")
     try:
-        lots = book.lots()
+        entries = book.entries()
     except BookError as exc:
         raise HTTPException(500, str(exc))
     errors = []
+    today = date.today()
 
     def one(symbol):
         try:
@@ -830,37 +845,45 @@ def api_portfolio(base: str = "AUD"):
         except Exception:
             return symbol, None
 
-    quotes = {s: q for s, q in pool.map(one, sorted({lot["symbol"] for lot in lots})) if q}
-    # Purchase-date rates for dated lots in a foreign currency. History starts at the
-    # January before the earliest date, so a new lot rarely needs a new download.
-    starts = {}
-    for lot in lots:
-        q = quotes.get(lot["symbol"])
-        iso = money(q["currency"])[0] if q else None
-        if lot["date"] and iso and iso != base:
-            first = date(int(lot["date"][:4]), 1, 1) - timedelta(days=10)
-            starts[iso] = min(starts.get(iso, first), first)
-    isos = sorted({money(q["currency"])[0] for q in quotes.values() if q.get("currency")})
-    fx_now, history_by_iso = {}, {}
-    for iso, now, series, error in fx_rates(isos, base, starts):
-        if now is not None:
-            fx_now[iso] = now
-        if series:
-            history_by_iso[iso] = series
-        if error:
-            errors.append(error)
-    fx_buy = {}
-    for lot in lots:
-        q = quotes.get(lot["symbol"])
-        series = history_by_iso.get(money(q["currency"])[0]) if q else None
-        if series and lot["date"]:
-            fx_buy[lot["id"]] = close_on(series, lot["date"])
+    symbols = {e["symbol"] for e in entries if e["kind"] in ("buy", "sell")}
+    quotes = {s: q for s, q in pool.map(one, sorted(symbols)) if q}
+    starts, isos = {}, set()
+    for entry in entries:
+        iso, _ = journal.units(entry, quotes)
+        if iso and iso != base:
+            isos.add(iso)
+            if entry["date"]:
+                first = date(int(entry["date"][:4]), 1, 1) - timedelta(days=10)
+                starts[iso] = min(starts.get(iso, first), first)
+    fx_now, histories = {base: 1.0}, {}
+    for iso, now, series, issues in fx_rates(sorted(isos), base, starts):
+        fx_now[iso], histories[iso] = now, series
+        errors.extend(issues)
 
-    result = portfolio_value(lots, quotes, fx_now, fx_buy, base)
-    missing = [s for s in result["totals"]["unpriced"] if s not in quotes]
-    if missing:
-        errors.insert(0, "no price for " + ", ".join(missing))
-    return {**result, "errors": errors, "now": time.time()}
+    result = journal.replay(entries, quotes, fx_now, histories, base, today.isoformat())
+    perf = result["performance"]
+    perf["benchmark"] = benchmark
+    stale = [h["symbol"] for h in result["holdings"] if h["date"]
+             and (today - date.fromisoformat(h["date"])).days > 7]
+    if stale:
+        errors.append("Prices over 7 days old. Returns hidden for " + ", ".join(stale))
+        perf["return_pct"] = None
+    if perf["return_pct"] is not None:
+        iso = BENCHMARKS[benchmark]
+        start = date.fromisoformat(perf["start"]) - timedelta(days=10)
+        if iso != base and (iso not in starts or starts[iso] > start):
+            _, fx_now[iso], histories[iso], _ = fx_rates([iso], base, {iso: start})[0]
+        try:
+            prices = daily_closes(benchmark, start)
+        except Exception:
+            perf["error"] = f"No price history for {benchmark}"
+        else:
+            try:
+                journal.compare(result, benchmark, iso, prices, histories.get(iso), fx_now.get(iso))
+            except ValueError as exc:
+                perf["error"] = str(exc)
+    errors.extend(result.pop("warnings"))
+    return {**result, "errors": errors, "funds": list(dict(FUNDS)), "now": time.time()}
 
 
 @app.get("/api/lookup")
@@ -916,7 +939,7 @@ def edit_book(fn, *args):
     except BookError as exc:
         raise HTTPException(500, str(exc))
     except KeyError:
-        raise HTTPException(404, "that lot no longer exists")
+        raise HTTPException(404, "that entry no longer exists")
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 
@@ -931,6 +954,36 @@ def api_update_lot(lot_id: str, body: LotIn):
     return edit_book(book.update, lot_id, lot_from(body))
 
 
+class EventIn(BaseModel):
+    kind: str
+    date: str = Field(max_length=10)
+    symbol: str | None = Field(default=None, max_length=20)
+    quantity: float | None = None
+    price: float | None = None
+    fees: float | None = None
+    currency: str | None = Field(default=None, max_length=3)
+    amount: float | None = None
+    note: str | None = Field(default=None, max_length=400)
+
+
+def event_from(body):
+    try:
+        return clean_event(**body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/portfolio/events")
+def api_add_event(body: EventIn):
+    return edit_book(book.add, [event_from(body)])[0]
+
+
+@app.put("/api/portfolio/events/{entry_id}")
+def api_update_event(entry_id: str, body: EventIn):
+    return edit_book(book.update, entry_id, event_from(body))
+
+
+@app.delete("/api/portfolio/events/{lot_id}")
 @app.delete("/api/portfolio/lots/{lot_id}")
 def api_delete_lot(lot_id: str):
     edit_book(book.delete, lot_id)
