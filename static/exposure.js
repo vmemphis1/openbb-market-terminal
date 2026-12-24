@@ -76,15 +76,12 @@ const exposureView = (() => {
       return;
     }
     if(!$("ex-table")){
-      root.innerHTML = `<div id="ex-summary"></div><div class="ex-tools"><div id="ex-tabs"></div>
+      root.innerHTML = `<div class="ex-tools"><div id="ex-tabs"></div>
         <button id="ex-filter" hidden></button><input type="search" id="ex-search" placeholder="Find a company or fund" aria-label="Filter exposure"></div>
         <div id="ex-table"></div>`;
       $("ex-search").value = filter;
       $("ex-search").oninput = e => {filter=e.target.value.trim().toLowerCase(); limit=50; draw();};
     }
-    const dates = P.exposure.sources.flatMap(s=>[s.date,...s.children.map(c=>c.date)]).filter(Boolean).sort();
-    const period = dates.length ? day(dates[0]) + (dates[0] === dates.at(-1) ? "" : " – " + day(dates.at(-1))) : "";
-    $("ex-summary").innerHTML = period ? `<p>Issuer reports · ${period} · Cash excluded</p>` : "";
     draw();
   }
 
