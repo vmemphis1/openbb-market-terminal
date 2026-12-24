@@ -145,7 +145,28 @@ For example, deposit AUD 1,000 and buy 5 units at AUD 100 with AUD 5 brokerage. 
 - **Net gain** is current holdings plus cash less net external funding. It includes cash FX movements, distributions and expenses. The daily change and allocation use priced open positions only. Daily change uses current FX for both prices. Portfolio quotes refresh every 30 seconds while visible. FX and index history are cached for 15 minutes. Market sessions and the latest prices may be asynchronous or intraday.
 - **Modified Dietz** is a cumulative, approximate return from the first entry through the server's current date. Starting from zero, divide net gain by the sum of signed external flows weighted by the fraction of calendar days remaining. A first-day deposit has weight one and a final-day withdrawal has weight zero. Deposits (including assumed ones) and withdrawals are external. Trades, income and fees are internal. The estimate can be sensitive to large flows and volatility. It requires dated entries, positive weighted capital, complete valuations and FX, and open quotes no more than seven days old. See the [GIPS handbook, calculation methodology](https://www.gipsstandards.org/wp-content/uploads/2021/04/gips-standards-handbook-firms.pdf#page=111).
 - **Benchmark** invests the identical dated flows in fractional units of a price index (Yahoo `^AXJO` in AUD or `^GSPC` in USD) converted to the selected currency. It uses the same denominator. The difference is portfolio minus benchmark in percentage points. The index excludes dividends and trading costs, while portfolio results include recorded income and costs. Prior closes within seven days are labelled as estimates. Missing index data, missing benchmark FX or a withdrawal larger than the hypothetical investment leaves the comparison unavailable.
-- **ETF exposure** uses the existing State Street sector fund list and workbooks on demand. It shows the top ten stocks per supported ETF. “Via ETF” multiplies the fund's share of priced holdings by the reported stock weight. Cash, unsupported funds and direct holdings are excluded from the look-through calculation. A stale feed, missing or old report date (over seven days), or listed stock coverage outside 90–101% hides that breakdown. Weights are never rescaled.
+
+### ETF exposure
+
+Open **Portfolio → ETF exposure**. The terminal uses your current priced holdings in the selected reporting currency, excluding portfolio cash. It downloads public holdings reports on demand and multiplies each fund's portfolio weight by the reported security weights. For example, an ETF at 25% of priced holdings with 8% in a stock adds 2 percentage points to that stock. If you also hold 3% directly, the combined exposure is 5%.
+
+- **Companies** lists securities by combined weight, estimated value and contributions from direct shares and individual funds. Search by symbol, name, fund, sector or country. Use **Show more** to browse beyond the first 50.
+- **Overlap** filters to securities held through two or more top-level positions. “Held multiple ways” sums their combined weights once. Multiple paths within a single fund count as one source.
+- **Sectors** and **Countries** use the latest available classification for a matched security. Issuer industries are grouped into broad sectors. Country is the issuer's reported classification and may differ from trading venue, sales geography or currency. Unclassified weights stay visible. Extra IVV, A200.AX or BGBL.AX reports can supply labels for matching securities without adding investments.
+- **Coverage** shows each report date, the portion identified and any missing data. Choose a fund to inspect its individual holdings and contribution. DHHF.AX and VDHG.AX include one layer of underlying equity funds. Indented rows show that layer. Bonds, cash, derivatives and unresolved assets stay outside the equity breakdown.
+
+| Issuer | Supported Yahoo symbols |
+| --- | --- |
+| Vanguard | VAS.AX, VGS.AX, VGAD.AX, VISM.AX, VDHG.AX, VTS.AX, VEU.AX, VOO, VTI, VT, VXUS, VEU |
+| Betashares | A200.AX, BGBL.AX, NDQ.AX, DHHF.AX |
+| iShares | IOZ.AX, IVV.AX, IVV |
+| Invesco | QQQ |
+| VanEck | QUAL.AX |
+| State Street | SPY, SPDW, SPEM, XLK, XLF, XLV, XLE, XLY, XLP, XLI, XLB, XLU, XLRE, XLC |
+
+Use the exchange suffix for Australian listings. IVV.AX uses the underlying iShares table, skipping the wrapper. VTS.AX and VTI share a Vanguard report, as do VEU.AX and VEU. The **Markets** sector heatmaps still use the original eleven sector ETFs.
+
+**Limits.** Overlap uses security identifiers. Share classes, cross-listings and unmatched market identifiers can stay separate. SPDW and SPEM use SEDOL identifiers because the workbooks lack listing markets. Direct positions require Yahoo's equity classification. Unpriced holdings are listed separately and excluded from the denominator. Unsupported priced funds remain in the denominator, so the breakdown shows the gap. A report is rejected for missing, future or stale dates, invalid weights, or reported coverage outside 90–101%. Monthly Vanguard files can be up to 62 days old, other reports up to 7 days. Values are estimates across different reporting dates. Weights are never rescaled and may exceed 100% slightly. Public reports are cached in memory for six hours, failed requests for five minutes. Issuer requests contain only public fund identifiers. No broker or API key is needed.
 
 ### Storage, import and backup
 
@@ -164,7 +185,7 @@ Everything on screen is set near the top of `server.py`:
 
 The port is 8700 by default. Set the `PORT` environment variable to change it.
 
-The portfolio calculations, the shared watchlist and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_journal test_watchlist test_bars`.
+The portfolio calculations, the shared watchlist and the chart's candle handling have tests, which you can run with `.venv/bin/python -m unittest test_portfolio test_journal test_exposure test_watchlist test_bars`.
 
 ## Live prices
 

@@ -104,7 +104,30 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
 #journal td:last-child{position:sticky;right:0;background:var(--panel)}
 #journal td:last-child button{margin:2px}
 #journal .estimate{color:var(--amber)}
-#exposure p{padding:6px}
+#exposure p,#exposure details{padding:6px 9px;color:#aaa}
+#exposure b,#exposure .ex-warn,#exposure summary{color:var(--amber)}
+#exposure summary{cursor:pointer}
+#exposure .ex-tools,#ex-tabs{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+#exposure .ex-tools{padding:6px 9px;border-block:1px solid var(--line)}
+#exposure button{padding:4px 7px}
+#exposure button[aria-pressed=true]{background:var(--amber);color:black}
+#ex-search{width:200px;margin-left:auto}
+#exposure small{display:block;color:#aaa}
+#exposure td:first-child,#exposure td:last-child{white-space:normal;overflow-wrap:anywhere}
+#exposure td:first-child{max-width:260px}
+#exposure td:last-child span{white-space:nowrap}
+#exposure .ex-meter{position:relative;min-width:80px;text-align:right;isolation:isolate;padding:3px 5px;background:#151515}
+.ex-meter i{position:absolute;inset:0;z-index:-1;background:#164979}
+@media(max-width:700px){
+  #ex-search{width:100%}
+  #exposure table,#exposure tbody{display:block}
+  #exposure thead{display:none}
+  #exposure tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;border-bottom:1px solid var(--line)}
+  #exposure td{border:none;white-space:normal;overflow-wrap:anywhere}
+  #exposure td:nth-child(4){grid-column:1/-1;padding-top:0;color:#bbb}
+  #exposure td[data-label]::before{display:block;content:attr(data-label);color:#aaa;font-size:11px}
+  #exposure td:nth-child(4)::before{display:inline;margin-right:6px}
+}
 #s-add .dim,#s-summary .dim,.kpis i,.kpis span,form label{color:#aaa}
 @media(max-width:1000px){.col{overflow:visible}#s-alloc .body{max-height:45vh}header{flex-wrap:wrap}#status{font-size:10px}}
 #journal td:nth-child(2){min-width:126px}
@@ -172,6 +195,7 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
   </div>
 </main>
 <div id="tip" hidden></div>
+<script src="/static/exposure.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -208,7 +232,7 @@ async function load(){
   loading = true;
   if(P && (P.base !== base || $("benchmark").value !== P.performance.benchmark)) $("returns").textContent = "Updating…";
   try{
-    const params = new URLSearchParams({base,benchmark:$("benchmark").value});
+    const params = new URLSearchParams({base,benchmark:$("benchmark").value,lookthrough:view==="exposure"});
     const result = await api(`/api/portfolio?${params}`);
     if(id !== requestId) return;
     P = result; render();
@@ -220,6 +244,7 @@ async function load(){
       $("benchmark").value = P.performance.benchmark;
       renderSummary();
     }
+    if(view === "exposure" && !P?.exposure) $("exposure").textContent = "Exposure unavailable. Refreshing automatically.";
     $("status").innerHTML = `<span class="down">● ${esc(P ? "showing old data: " : "")}${esc(e.message)}</span>`;
   }finally{ if(id === requestId) loading = false; }
 }
@@ -227,7 +252,7 @@ async function load(){
 function render(){
   if(!P) return;
   renderSummary(); renderHoldings(); renderAlloc(); renderJournal();
-  if(view === "exposure") renderExposure();
+  if(view === "exposure") exposureView.render();
   $("status").textContent = "refreshed " + new Date(P.now*1000).toLocaleTimeString("en-GB");
   $("warnings").hidden = !P.errors.length;
   $("warnings").textContent = P.errors.join(" · ");
@@ -253,12 +278,16 @@ function renderSummary(){
 
 function showView(name){
   view = name;
+  $("exposure").parentElement.scrollTop = 0;
   document.querySelectorAll("[data-view]").forEach(b => {
     $(b.dataset.view).hidden = b.dataset.view !== name;
     b.classList.toggle("on",b.dataset.view === name);
   });
   $("expand").hidden = name !== "holdings" || !P?.holdings.length;
-  if(name === "exposure" && P) renderExposure();
+  if(name === "exposure"){
+    exposureView.render();
+    if(!P?.exposure) load();
+  }
 }
 
 function renderJournal(){
@@ -277,30 +306,6 @@ function renderJournal(){
   }).join("");
   $("journal").innerHTML = `<thead><tr><th>Date</th><th>Entry</th><th>Cash change</th><th>Balance</th><th>FX to ${B}</th><th>Realized ${B}</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td class="empty" colspan="7">Record a deposit or purchase to start your journal.</td></tr>'}</tbody>`;
-}
-
-async function renderExposure(){
-  const snapshot = P, panel = $("exposure");
-  const supported = P.holdings.filter(h => P.funds.includes(h.symbol));
-  panel.innerHTML = '<p class="dim">State Street sector ETFs only · Top stocks by share of priced holdings, excluding cash. Other funds have no coverage here.</p>';
-  if(!supported.length){
-    panel.innerHTML += `<p>No supported ETFs held. Coverage includes ${P.funds.map(esc).join(", ")}.</p>`;
-    return;
-  }
-  panel.innerHTML += '<p id="fetching">Loading fund weights…</p>';
-  const results = await Promise.all(supported.map(async h => {
-    try{
-      const fund = await api("/api/sector/" + encodeURIComponent(h.symbol));
-      const total = fund.stocks.reduce((sum,s) => sum+s.weight,0);
-      const asOf = Date.parse(String(fund.holdingsDate).replace(/^as of\s+/i,""));
-      const age = Math.round((Date.parse(snapshot.performance.end) - asOf) / 86400000);
-      if(fund.etf !== h.symbol || fund.stale || !(age >= 0 && age <= 7 && total >= 90 && total <= 101)) throw Error();
-      const rows = fund.stocks.slice(0,10).map(s => `<tr><td>${esc(s.symbol)}</td><td>${esc(s.name)}</td><td>${fmt(s.weight,2)}%</td><td>${h.weight == null ? "—" : fmt(h.weight*s.weight/100,2)+"%"}</td></tr>`).join("");
-      return `<p>${esc(h.symbol)} · ${esc(fund.holdingsDate)} · Listed stock coverage ${fmt(total,1)}%</p>
-        <table><thead><tr><th>Stock</th><th>Name</th><th>Of ETF</th><th>Via ETF</th></tr></thead><tbody>${rows}</tbody></table>`;
-    }catch{ return `<p class="down">${esc(h.symbol)} weights unavailable, stale or incomplete.</p>`; }
-  }));
-  if(snapshot === P && $("fetching")) $("fetching").outerHTML = results.join("");
 }
 
 const COLS = [["symbol","Symbol"],["name","Name"],["currency","Ccy"],["quantity","Qty"],["avg_cost","Avg cost"],["last","Last"],

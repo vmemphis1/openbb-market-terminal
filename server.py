@@ -47,6 +47,8 @@ from bars import (DAY, INTERVALS, binance_candles, binance_pair, clean, four_hou
                   offset, window_end)
 from live import KEYS, MACRO, redact, stream, transform
 from oil import oil_inventories
+import exposure
+import funds
 import journal
 from portfolio import (CURRENCY_RE, SYMBOL_RE, Book, BookError, clean_event, clean_lot, parse_csv,
                        parse_day, to_csv)
@@ -180,6 +182,7 @@ def quote(symbol):
         "last": last, "chg": last - prev, "pct": (last / prev - 1) * 100,
         "high": bar["h"], "low": bar["l"], "volume": bar["v"],
         "date": bar["t"][:10], "spark": closes[-22:], "at": time.time(),
+        "instrument": meta.get("instrumentType"),
         "currency": meta.get("currency") or "", "name": meta.get("longName") or meta.get("shortName") or "",
     }
 
@@ -828,7 +831,7 @@ BENCHMARKS = {"^AXJO": "AUD", "^GSPC": "USD"}
 
 
 @app.get("/api/portfolio")
-def api_portfolio(base: str = "AUD", benchmark: str = "^AXJO"):
+def api_portfolio(base: str = "AUD", benchmark: str = "^AXJO", lookthrough: bool = False):
     base = base.upper()
     if not CURRENCY_RE.fullmatch(base) or benchmark not in BENCHMARKS:
         raise HTTPException(400, "bad currency or benchmark")
@@ -883,7 +886,11 @@ def api_portfolio(base: str = "AUD", benchmark: str = "^AXJO"):
             except ValueError as exc:
                 perf["error"] = str(exc)
     errors.extend(result.pop("warnings"))
-    return {**result, "errors": errors, "funds": list(dict(FUNDS)), "now": time.time()}
+    if lookthrough:
+        result["exposure"] = exposure.analyze(result["holdings"], quotes)
+    # Reports can contain thousands of securities. The payload is already JSON-safe.
+    result.update(errors=errors, funds=funds.SUPPORTED, now=time.time())
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/lookup")

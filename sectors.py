@@ -38,6 +38,15 @@ def parse_holdings(rows, etf):
     for row in rows:
         name, ticker = row[:2]
         weight = row[weight_col]
+        # International State Street reports have no exchange field. SEDOL keeps
+        # unrelated local tickers separate, including numeric Asian listings.
+        if etf in ("SPDW", "SPEM"):
+            sedol = row[3]
+            if (ticker and ticker != "-" and re.fullmatch(r"[A-Z0-9]{7}", str(sedol))
+                    and isinstance(weight, (int, float)) and math.isfinite(weight) and weight > 0):
+                key = f"SEDOL:{sedol}"
+                stocks[key] = {"symbol": key, "name": f"{name} ({ticker})", "weight": weight}
+            continue
         # Exclude cash, money market positions, futures and non-traded rights.
         if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z]{1,5}(?:[.-][A-Z])?", ticker) or ticker == "USD":
             continue
