@@ -49,7 +49,7 @@ class Accounting(unittest.TestCase):
         self.assertEqual(r["journal"][-1]["external"], 20)
         self.assertEqual(r["totals"]["net"], 95)
         self.assertEqual(r["totals"]["gain"], 105)
-        self.assertTrue(any("Assumed deposits" in w for w in r["warnings"]))
+        self.assertEqual(r["warnings"], [])
 
     def test_benchmark_cannot_borrow_for_a_withdrawal(self):
         r = report(cash("deposit", 100), cash("withdrawal", 90, MID))
@@ -95,7 +95,7 @@ class Accounting(unittest.TestCase):
                    history=[(START, 1.2), ("2024-01-05", 1.4)])
         t, sale = r["totals"], r["journal"][1]
         self.assertEqual(sale["fx_date"], "2024-01-05")
-        self.assertTrue(any("Estimated" in w for w in r["warnings"]))
+        self.assertEqual(r["warnings"], [])
         self.assertAlmostEqual(t["realized"], 58 * 1.4 - 40 * 1.2)
         self.assertAlmostEqual(t["pnl"], 120 * 1.5 - 60 * 1.2)
         self.assertAlmostEqual(t["cash"], 58 * 1.5)

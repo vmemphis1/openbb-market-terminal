@@ -23,11 +23,7 @@ const exposureView = (() => {
       line(s,false);
       for(const child of s.children) line(child,true);
     }
-    const refs = data.references.map(r=>esc(r.symbol)+" "+(day(r.date)||"unavailable"));
-    return `<p>Choose a fund to see its holdings. Indented rows are already included in the parent.</p>` +
-      table(["Position","Held","Identified","Report or gap"],rows) +
-      (refs.length ? `<p>Additional classification sources · ${refs.join(" · ")}</p>` : "") +
-      `<p>Monthly Vanguard reports accepted up to 62 days old. Other reports expire after 7 days. Unidentified assets can include bonds, cash, derivatives and unmatched securities. Reported weights can exceed 100% slightly.</p>`;
+    return table(["Position","Held","Identified","Report or gap"],rows);
   }
 
   function breakdown(data){
@@ -35,8 +31,7 @@ const exposureView = (() => {
     const known = groups.reduce((acc,[,w])=>acc+w,0);
     const rows = groups.map(([label,w])=>`<tr><td>${esc(label)}</td><td data-label="Weight">${meter(w)}</td><td data-label="${esc(P.base)}">${value(w)}</td></tr>`);
     if(known < 100) rows.push(`<tr><td>Unclassified or uncovered</td><td data-label="Weight">${meter(100-known)}</td><td data-label="${esc(P.base)}">${value(100-known)}</td></tr>`);
-    return `<p>${tab === "sector" ? "Issuer industries grouped into broad sectors." : "Country reflects the issuer classification. Revenue and currency exposure may differ."} Matched listings can supply missing classifications.</p>` +
-      table([tabs[tab],"Weight",esc(P.base)],rows);
+    return table([tabs[tab],"Weight",esc(P.base)],rows);
   }
 
   function companies(data){
@@ -81,22 +76,12 @@ const exposureView = (() => {
       return;
     }
     if(!$("ex-table")){
-      root.innerHTML = `<div id="ex-summary"></div><div class="ex-tools"><div id="ex-tabs"></div>
+      root.innerHTML = `<div class="ex-tools"><div id="ex-tabs"></div>
         <button id="ex-filter" hidden></button><input type="search" id="ex-search" placeholder="Find a company or fund" aria-label="Filter exposure"></div>
-        <div id="ex-table"></div><details><summary>Method and supported ETFs</summary><p>Weights use priced holdings excluding cash.
-        A security held through multiple portfolio positions counts once in overlap, at its combined weight.
-        Separate listings and share classes may appear separately. Unmatched exchange identifiers stay separate.
-        See Coverage for fund dates and missing data.</p><p>${P.funds.map(esc).join(", ")}</p></details>`;
+        <div id="ex-table"></div>`;
       $("ex-search").value = filter;
       $("ex-search").oninput = e => {filter=e.target.value.trim().toLowerCase(); limit=50; draw();};
     }
-    const d = P.exposure, missing = d.sources.filter(s=>s.issue).map(s=>s.symbol);
-    const dates = d.sources.flatMap(s=>[s.date,...s.children.map(c=>c.date)]).filter(Boolean).sort();
-    const period = dates.length ? day(dates[0]) + (dates[0] === dates.at(-1) ? "" : " – " + day(dates.at(-1))) : "";
-    $("ex-summary").innerHTML = `<p>Priced holdings <b>${fmt(P.totals.value,2)} ${esc(P.base)}</b> · Identified <b>${percent(d.covered)}</b> · Held multiple ways <b>${percent(d.overlap)}</b></p>
-      ${period ? `<p>Issuer reports · ${period} · Cash excluded</p>` : ""}
-      ${missing.length ? `<p class="ex-warn">Excluded · ${missing.map(esc).join(", ")}</p>` : ""}
-      ${d.covered < 99.995 ? `<p class="ex-warn">${percent(100-d.covered)} unresolved · Check Coverage for report dates and gaps.</p>` : ""}`;
     draw();
   }
 

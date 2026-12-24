@@ -46,7 +46,6 @@ button.primary:hover{background:#ffb555;color:#000}
 .kpis i{display:block;color:var(--dim);font-style:normal}
 .kpis b{font-size:20px;font-weight:400}
 .kpis small{color:var(--dim);margin-left:6px}
-.kpis span{display:block;color:var(--dim)}
 .kpis .up{color:var(--up)} .kpis .down{color:var(--down)}
 
 #holdings th[data-k]{cursor:pointer;user-select:none} #holdings th[data-k]:hover{color:var(--text)} #holdings th.sorted{color:var(--amber)}
@@ -93,8 +92,8 @@ input[type=date]{color-scheme:dark}
 #s-holdings,#s-alloc{min-height:190px}
 #s-add,#s-summary,#s-import{overflow:visible}
 form select,#performance select{background:#111;border:1px solid #444;color:var(--text);font:inherit;padding:4px}
-#performance,#warnings,#balances{padding:5px 9px;border-top:1px solid var(--line);line-height:1.7}
-#performance b,#balances strong{color:var(--amber)}
+#performance,#warnings{padding:5px 9px;border-top:1px solid var(--line);line-height:1.7}
+#performance b{color:var(--amber)}
 #warnings{color:var(--amber);max-height:92px;overflow:auto}
 #tabs{display:flex;gap:4px}
 #tabs button{padding:3px 8px}
@@ -104,9 +103,8 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
 #journal td:last-child{position:sticky;right:0;background:var(--panel)}
 #journal td:last-child button{margin:2px}
 #journal .estimate{color:var(--amber)}
-#exposure p,#exposure details{padding:6px 9px;color:#aaa}
-#exposure b,#exposure .ex-warn,#exposure summary{color:var(--amber)}
-#exposure summary{cursor:pointer}
+#exposure p{padding:6px 9px;color:#aaa}
+#exposure .ex-warn{color:var(--amber)}
 #exposure .ex-tools,#ex-tabs{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 #exposure .ex-tools{padding:6px 9px;border-block:1px solid var(--line)}
 #exposure button{padding:4px 7px}
@@ -128,7 +126,7 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
   #exposure td[data-label]::before{display:block;content:attr(data-label);color:#aaa;font-size:11px}
   #exposure td:nth-child(4)::before{display:inline;margin-right:6px}
 }
-#s-add .dim,#s-summary .dim,.kpis i,.kpis span,form label{color:#aaa}
+.kpis i,form label{color:#aaa}
 @media(max-width:1000px){.col{overflow:visible}#s-alloc .body{max-height:45vh}header{flex-wrap:wrap}#status{font-size:10px}}
 #journal td:nth-child(2){min-width:126px}
 #journal td:nth-child(6){min-width:130px}
@@ -154,7 +152,6 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
 <main>
   <div class="col">
     <section id="s-summary" style="flex:none"><h2><span>Portfolio</span><label>Currency <select id="base" aria-label="Currency for totals"></select></label></h2><div class="kpis" id="kpis"></div>
-      <div id="balances"></div>
       <div id="performance">
         <label>Benchmark <select id="benchmark"><option value="^AXJO">ASX 200</option><option value="^GSPC">S&amp;P 500</option></select></label>
         <span id="returns"></span>
@@ -178,7 +175,6 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
         <label>Currency<input name="currency" maxlength="3" placeholder="AUD"></label>
         <label><span>Fees <em class="ccy-hint"></em></span><input name="fees" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
         <label>Note<input name="note" maxlength="200"></label>
-        <p class="wide dim" id="help"></p>
         <div id="lookup" class="wide"></div>
         <div class="wide actions"><button type="submit" class="primary" id="submit">Record buy</button><button type="button" id="cancel" hidden>Cancel</button><span id="formmsg" class="msg" role="status"></span></div>
       </form>
@@ -186,7 +182,6 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
     <section id="s-alloc" style="flex:1"><h2><span>Allocation</span><span id="alloctabs"></span></h2><div class="body"><div class="bars" id="alloc"></div></div></section>
     <section id="s-import" data-fold style="flex:none"><h2><span>Import and export</span><button type="button" class="fold" aria-controls="importbody"></button></h2>
       <div class="pad fold-body" id="importbody">
-        <p class="dim">CSV imports purchases and exports remaining lots only. Back up portfolio.json for the complete journal.</p>
         <label class="check"><input type="checkbox" id="replace"> Replace current holdings</label>
         <div class="actions"><button type="button" id="importbtn" class="primary">Import CSV</button><a class="btn" href="/api/portfolio/export" download>Export CSV</a><input type="file" id="file" accept=".csv,text/csv,text/plain" hidden></div>
         <div id="importmsg" class="msg" role="status"></div>
@@ -262,18 +257,14 @@ function render(){
 
 function renderSummary(){
   const t = P.totals, B = esc(P.base), p = P.performance;
-  const tile = (label, val, sub, c="") => `<div><i>${label}</i><b class="${c}">${P.journal.length ? val : "—"}</b><small>${B}</small><span>${sub}</span></div>`;
+  const tile = (label, val, c="") => `<div><i>${label}</i><b class="${c}">${P.journal.length ? val : "—"}</b><small>${B}</small></div>`;
   $("kpis").innerHTML =
-    tile("Portfolio incl. cash",fmt(t.nav,2),`Net funding ${fmt(t.net,2)}`) +
-    tile("Cash",fmt(t.cash,2),`Distributions ${fmt(t.income,2)}`) +
-    tile("Unrealized",sign(t.pnl,2),`Open cost ${fmt(t.cost,2)} · ${pc(t.pnl_pct)}`,cls(t.pnl)) +
-    tile("Realized · FIFO",sign(t.realized,2),`Separate fees ${fmt(t.fees,2)}`,cls(t.realized));
-  $("balances").hidden = !P.journal.length;
-  $("balances").innerHTML = "<strong>Cash</strong> " + P.cash.map(c => `${esc(c.currency)} ${fmt(c.amount,2)}`).join(" · ") +
-    ` &nbsp; | &nbsp; Net gain ${sign(t.gain,2)} ${B} · Open holdings today ${sign(t.day,2)} · FX since purchase ${sign(t.fx_effect,2)}`;
+    tile("Portfolio",fmt(t.nav,2)) +
+    tile("Cash",fmt(t.cash,2)) +
+    tile("Unrealized",sign(t.pnl,2),cls(t.pnl)) +
+    tile("Realized",sign(t.realized,2),cls(t.realized));
   $("returns").innerHTML = ` · Modified Dietz since ${day(p.start) || "—"} · Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
-    <br><span class="dim">Same cash flows · Price index excludes dividends${p.benchmark_date ? " · " + day(p.benchmark_date) : ""}${p.estimated ? " · Estimated using prior closes" : ""}</span>
-    ${p.error ? `<span class="down">${esc(p.error)}</span>` : ""}`;
+    ${p.error ? `<br><span class="down">${esc(p.error)}</span>` : ""}`;
 }
 
 function showView(name){
@@ -408,14 +399,6 @@ function fields(){
   form.symbol.closest("label").hidden = !trade && k !== "distribution";
   $("lookup").hidden = !trade;
   $("submit").textContent = editing ? "Save changes" : "Record " + k;
-  $("help").textContent = ({
-    buy:"Use quote units for prices and fees. Unfunded buys assume a matching deposit. Add a date for returns.",
-    sell:"Oldest lots sell first (FIFO). Enter fees in quote units. Net proceeds stay in that currency.",
-    distribution:"Enter total cash received in major currency units. Record reinvestment separately as a buy.",
-    fee:"Enter a positive standalone fee. Trade fees belong on the buy or sale.",
-    deposit:"Enter a positive deposit in major units. Each currency has a separate cash balance.",
-    withdrawal:"Enter a positive amount to take out of this currency balance."
-  })[k];
 }
 function resetForm(){
   editing = null; ++lookupSeq; form.reset(); hints(""); $("lookup").innerHTML = "";
