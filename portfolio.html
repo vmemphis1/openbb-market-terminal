@@ -168,7 +168,7 @@ form select,#performance select{background:#111;border:1px solid #444;color:var(
       <form id="lotform" autocomplete="off" novalidate>
         <label>Entry<select name="kind"><option value="buy">Buy</option><option value="sell">Sell</option><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option><option value="distribution">Distribution</option><option value="fee">Fee</option></select></label>
         <label>Date<input name="date" type="date"></label>
-        <label>Symbol<input name="symbol" placeholder="AAPL, BHP.AX, BTC-USD" spellcheck="false" maxlength="15"></label>
+        <label>Symbol<input name="symbol" spellcheck="false" maxlength="15"></label>
         <label>Quantity<input name="quantity" type="number" step="any" min="0" inputmode="decimal"></label>
         <label><span>Unit price <em class="ccy-hint"></em></span><input name="price" type="number" step="any" min="0" inputmode="decimal"></label>
         <label>Amount<input name="amount" type="number" step="any" min="0" inputmode="decimal"></label>
@@ -263,7 +263,7 @@ function renderSummary(){
     tile("Cash",fmt(t.cash,2)) +
     tile("Unrealized",sign(t.pnl,2),cls(t.pnl)) +
     tile("Realized",sign(t.realized,2),cls(t.realized));
-  $("returns").innerHTML = ` · Modified Dietz since ${day(p.start) || "—"} · Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
+  $("returns").innerHTML = `Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
     ${p.error ? `<br><span class="down">${esc(p.error)}</span>` : ""}`;
 }
 
