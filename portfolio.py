@@ -201,8 +201,11 @@ class Book:
         with self.lock:
             current = self._read()
             if replace:
-                if any(e["kind"] != "buy" for e in current):
-                    raise ValueError("CSV replacement is disabled while journal events exist")
+                if any(e["kind"] not in ("buy", "sell") for e in current):
+                    raise ValueError("CSV replacement is disabled while cash entries exist")
+                # An export of open lots would otherwise erase the sales history.
+                if any(e["kind"] == "sell" for e in current) and not any(e.get("kind") == "sell" for e in new):
+                    raise ValueError("the journal has sales but this file has none, so replacing would erase them")
                 current = []
             buy_count = sum(e.get("kind", "buy") == "buy" for e in current + new)
             if max(buy_count, len(current) + len(new) - buy_count) > MAX_LOTS:
@@ -245,7 +248,9 @@ COLUMNS = {
     "date": ("trade date", "purchase date", "buy date", "date acquired", "acquired", "date"),
     "fees": ("commission", "brokerage", "fees", "fee"),
     "note": ("comment", "comments", "note", "notes"),
+    "kind": ("transaction type", "trade type", "buy/sell", "side", "action"),
 }
+KINDS = {"": "buy", "buy": "buy", "b": "buy", "bought": "buy", "sell": "sell", "s": "sell", "sold": "sell"}
 YAHOO_HEADER = ["Symbol", "Current Price", "Date", "Time", "Change", "Open", "High", "Low", "Volume",
                 "Trade Date", "Purchase Price", "Quantity", "Commission", "High Limit", "Low Limit", "Comment"]
 NUMBER_RE = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
@@ -288,9 +293,10 @@ def csv_date(text):
 
 
 def parse_csv(text):
-    """Lots from a Yahoo Finance portfolio export or a similar CSV.
+    """Buys and sells from a Yahoo Finance portfolio export or a similar CSV.
 
-    Returns (lots, skipped, warnings); skipped and warnings are lists of
+    Returns (trades, skipped, warnings). Sells have "kind": "sell" and buys have no
+    kind. Rows without a transaction type are buys. skipped and warnings are lists of
     {"line", "symbol", "reason"} for rows that were left out or changed."""
     text = text.lstrip("﻿")
     try:
@@ -328,6 +334,19 @@ def parse_csv(text):
         if cell("price") == "":
             skipped.append({**note, "reason": "no purchase price"})
             continue
+        kind = KINDS.get(cell("kind").lower())
+        if kind is None:
+            skipped.append({**note, "reason": f"transaction type '{cell('kind')}' is not supported"})
+            continue
+        if kind == "sell":
+            try:
+                # Some brokers write sold quantities as negatives.
+                lots.append(clean_event("sell", csv_date(cell("date")), symbol, abs(csv_number(cell("quantity")) or 0),
+                                        csv_number(cell("price")), csv_number(cell("fees")) or 0,
+                                        note=cell("note")))
+            except ValueError as exc:
+                skipped.append({**note, "reason": f"sale not imported: {exc}"})
+            continue
         try:
             day = csv_date(cell("date"))
         except ValueError as exc:
@@ -345,8 +364,6 @@ def parse_csv(text):
             except ValueError as exc:
                 warnings.append({**note, "reason": f"{exc}, so it was imported without a date"})
         lots.append(lot)
-        if len(lots) > MAX_LOTS:
-            raise ValueError(f"the file has more than {MAX_LOTS} holdings")
     return lots, skipped, warnings
 
 

@@ -216,6 +216,39 @@ class JournalAPI(unittest.TestCase):
         self.assertIsNone(r["performance"]["return_pct"])
         self.assertTrue(any("Unknown quote currency" in s for s in r["errors"]))
 
+    def test_import_sells(self):
+        def send(rows, replace=False):
+            head = "Symbol,Trade Date,Purchase Price,Quantity,Transaction Type\n"
+            return self.client.post("/api/portfolio/import", json={"csv": head + rows, "replace": replace})
+
+        # The delisted pair has no quote, but its symbol still names the currency.
+        self.quote.side_effect = lambda s: {**quote(20, 1, "AUD"), "date": date.today().isoformat()} \
+            if s == "SYN" else (_ for _ in ()).throw(LookupError())
+        trades = ("GONE-AUD,20240301,1,10,SELL\nGONE-AUD,20240201,3,10,BUY\n"
+                  "SYN,20240301,12,2,SELL\nSYN,20240201,10,5,BUY\n")
+        r = send(trades).json()
+        self.assertEqual((r["added"], r["sells"], r["skipped"]), (4, 2, []))
+        r = self.client.get("/api/portfolio").json()
+        self.assertEqual([(h["symbol"], h["quantity"]) for h in r["holdings"]], [("SYN", 3)])
+        self.assertEqual(r["totals"]["realized"], -16)
+        self.assertEqual((r["totals"]["cash"], r["totals"]["nav"]), (34, 94))
+        self.assertFalse(any("Unknown quote currency" in e for e in r["errors"]))
+
+        before = self.path.read_text()
+        self.assertEqual(send("SYN,20240401,12,4,SELL\n").status_code, 400)  # more than held
+        self.assertEqual(send("SYN,20240201,10,5,BUY\n", True).status_code, 400)  # would erase sales
+        self.assertEqual(self.path.read_text(), before)
+        self.assertTrue(send(trades, True).json()["replaced"])
+        self.assertEqual(self.book.lots()[0]["quantity"], 3)
+        self.client.post("/api/portfolio/events", json={
+            "kind": "deposit", "date": "2024-01-01", "currency": "AUD", "amount": 5})
+        self.assertEqual(send(trades, True).status_code, 400)
+
+    def test_pair_currency_is_not_guessed_for_share_classes(self):
+        self.assertEqual(journal.units({"symbol": "TIA22861-USD"}, {}), ("USD", 1))
+        for symbol in ("BRK-B", "XYZ-WTA", "GME"):
+            self.assertEqual(journal.units({"symbol": symbol}, {}), ("", 1))
+
     def test_history_independent_of_spot(self):
         self.quote.side_effect = LookupError
         self.closes.side_effect = [LookupError, [(START, 0.5)]]

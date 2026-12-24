@@ -1010,7 +1010,9 @@ def api_import(body: ImportIn):
         raise HTTPException(400, f"Couldn't read the file: {exc}.")
     # A file with nothing usable never empties the portfolio, even with replace.
     added = edit_book(book.add, lots, body.replace) if lots else []
-    return {"added": len(added), "replaced": body.replace and bool(lots), "skipped": skipped, "warnings": warnings}
+    sells = sum(e.get("kind") == "sell" for e in added)
+    return {"added": len(added), "sells": sells, "replaced": body.replace and bool(lots),
+            "skipped": skipped, "warnings": warnings}
 
 
 @app.get("/api/portfolio/export")
