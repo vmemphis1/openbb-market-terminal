@@ -1,7 +1,7 @@
 """Portfolio holdings: storage in portfolio.json, CSV import and export, and P&L.
 
 Nothing here touches the network. server.py fetches prices and exchange rates
-from Yahoo and passes them to value().
+from Yahoo and passes them through journal.replay().
 """
 
 import csv
@@ -14,7 +14,9 @@ import shutil
 import threading
 import uuid
 from bisect import bisect_right
+from collections import defaultdict, deque
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 SYMBOL_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,14}$")
@@ -66,7 +68,7 @@ def clean_lot(symbol, quantity, price, date=None, fees=None, note=None):
     if quantity is None or quantity <= 0:
         raise ValueError("quantity must be more than zero")
     if price is None or price < 0:
-        raise ValueError("buy price is missing")
+        raise ValueError("price must be zero or more")
     if fees is None or fees < 0:
         raise ValueError("fees can't be negative")
     day = parse_day(date) if date else None
@@ -74,13 +76,77 @@ def clean_lot(symbol, quantity, price, date=None, fees=None, note=None):
             "fees": fees, "note": str(note or "").strip()[:200]}
 
 
+def clean_event(kind, date, symbol=None, quantity=None, price=None, fees=None,
+                currency=None, amount=None, note=None):
+    """Non-purchase journal entries. Trades use quote units, cash uses major units."""
+    if not date:
+        raise ValueError("a date is required")
+    if kind == "sell":
+        return {"kind": kind, **clean_lot(symbol, quantity, price, date, fees, note)}
+    if kind not in ("deposit", "withdrawal", "distribution", "fee"):
+        raise ValueError("unknown entry type")
+    raw_currency = str(currency or "").strip()
+    currency = raw_currency.upper()
+    if not CURRENCY_RE.fullmatch(currency) or currency in MINOR_UNITS or raw_currency in MINOR_UNITS:
+        raise ValueError("use a three-letter major currency, e.g. AUD or GBP")
+    amount = finite(amount)
+    if amount is None or amount <= 0:
+        raise ValueError("amount must be positive")
+    entry = {"kind": kind, "date": parse_day(date), "currency": currency,
+             "amount": amount, "note": str(note or "").strip()[:200]}
+    if kind == "distribution":
+        symbol = str(symbol or "").strip().upper()
+        if not SYMBOL_RE.fullmatch(symbol):
+            raise ValueError("enter the symbol that paid the distribution")
+        entry["symbol"] = symbol
+    return entry
+
+
+# Stable within a type and date. Undated legacy purchases are opening positions.
+ORDER = ("deposit", "distribution", "buy", "sell", "fee", "withdrawal")
+
+
+def chronological(entries):
+    return sorted(entries, key=lambda e: (e["date"] or "", ORDER.index(e["kind"])))
+
+
+def match_sales(entries):
+    """Return open lots and each sale's consumed slices. Never mutate original buys."""
+    queues = defaultdict(deque)
+    sales = {}
+
+    def slice_of(lot, units):
+        return {**lot, "quantity": float(units),
+                "fees": float(Decimal(str(lot["fees"])) * units / Decimal(str(lot["quantity"])))}
+
+    for entry in chronological(entries):
+        kind = entry["kind"]
+        if kind not in ("buy", "sell"):
+            continue
+        queue = queues[entry["symbol"]]
+        units = Decimal(str(entry["quantity"]))
+        if kind == "buy":
+            queue.append((entry, units))
+            continue
+        taken = sales[entry["id"]] = []
+        while units:
+            if not queue:
+                raise ValueError(f"sale on {entry['date']} exceeds {entry['symbol']} held on that date")
+            lot, available = queue.popleft()
+            used = min(available, units)
+            taken.append(slice_of(lot, used))
+            if available > used:
+                queue.appendleft((lot, available - used))
+            units -= used
+    return [slice_of(lot, units) for queue in queues.values() for lot, units in queue], sales
+
+
 class BookError(Exception):
     """portfolio.json exists but can't be used. Nothing is written until it is fixed."""
 
 
 class Book:
-    """Lots (one per purchase) kept in a JSON file. Every write is atomic and keeps
-    the previous version as <name>.bak."""
+    """Original purchases plus optional journal events. Revalidate before every write."""
 
     def __init__(self, path):
         self.path = Path(path)
@@ -90,53 +156,79 @@ class Book:
         if not self.path.exists():
             return []
         try:
-            raw = json.loads(self.path.read_text("utf-8"))["lots"]
-            lots = []
-            for i, item in enumerate(raw):
+            data = json.loads(self.path.read_text("utf-8"))
+            if data.get("version", 1) not in (1, 2):
+                raise ValueError("unsupported portfolio version")
+            if not isinstance(data["lots"], list) or not isinstance(data.get("events", []), list):
+                raise ValueError("expected lists of purchases and events")
+            entries = []
+            for i, item in enumerate(data["lots"]):
                 fields = {k: item.get(k) for k in ("symbol", "quantity", "price", "date", "fees", "note")}
-                lots.append({"id": str(item.get("id") or f"lot{i}"), **clean_lot(**fields)})
-            return lots
+                entries.append({"kind": "buy", "id": str(item.get("id") or f"lot{i}"), **clean_lot(**fields)})
+            for item in data.get("events", []):
+                fields = {k: v for k, v in item.items() if k != "id"}
+                entries.append({"id": str(item["id"]), **clean_event(**fields)})
+            if len({e["id"] for e in entries}) != len(entries):
+                raise ValueError("duplicate entry IDs")
+            match_sales(entries)
+            return entries
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise BookError(f"{self.path.name} could not be read ({exc}). "
                             "Fix or move the file, then reload the page.") from None
 
-    def _write(self, lots):
+    def _write(self, entries):
+        match_sales(entries)
+        lots = [{k: v for k, v in e.items() if k != "kind"} for e in entries if e["kind"] == "buy"]
+        events = [e for e in entries if e["kind"] != "buy"]
+        data = {"version": 1, "lots": lots}
+        if events:
+            data.update(version=2, events=events)
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps({"version": 1, "lots": lots}, indent=1), "utf-8")
+        tmp.write_text(json.dumps(data, indent=1), "utf-8")
         if self.path.exists():
             shutil.copy2(self.path, self.path.with_name(self.path.name + ".bak"))
         os.replace(tmp, self.path)
 
-    def lots(self):
+    def entries(self):
         with self.lock:
             return self._read()
 
+    def lots(self):
+        remaining, _ = match_sales(self.entries())
+        return [{k: v for k, v in lot.items() if k != "kind"} for lot in remaining]
+
     def add(self, new, replace=False):
         with self.lock:
-            current = self._read()  # also refuses to replace a file that can't be read
+            current = self._read()
             if replace:
+                if any(e["kind"] != "buy" for e in current):
+                    raise ValueError("CSV replacement is disabled while journal events exist")
                 current = []
-            if len(current) + len(new) > MAX_LOTS:
-                raise ValueError(f"a portfolio can hold at most {MAX_LOTS} lots")
+            buy_count = sum(e.get("kind", "buy") == "buy" for e in current + new)
+            if max(buy_count, len(current) + len(new) - buy_count) > MAX_LOTS:
+                raise ValueError(f"a portfolio can hold at most {MAX_LOTS} buys and {MAX_LOTS} other entries")
             added = [{"id": uuid.uuid4().hex[:12], **lot} for lot in new]
-            self._write(current + added)
+            self._write(current + [{"kind": "buy", **e} for e in added])
             return added
 
     def update(self, lot_id, lot):
         with self.lock:
-            lots = self._read()
-            for i, old in enumerate(lots):
+            entries = self._read()
+            for i, old in enumerate(entries):
                 if old["id"] == lot_id:
-                    lots[i] = {"id": lot_id, **lot}
-                    self._write(lots)
-                    return lots[i]
+                    if old["kind"] != lot.get("kind", "buy"):
+                        raise ValueError("entry type cannot be changed")
+                    result = {"id": lot_id, **lot}
+                    entries[i] = {"kind": "buy", **result}
+                    self._write(entries)
+                    return result
             raise KeyError(lot_id)
 
     def delete(self, lot_id):
         with self.lock:
-            lots = self._read()
-            kept = [lot for lot in lots if lot["id"] != lot_id]
-            if len(kept) == len(lots):
+            entries = self._read()
+            kept = [e for e in entries if e["id"] != lot_id]
+            if len(kept) == len(entries):
                 raise KeyError(lot_id)
             self._write(kept)
 
@@ -279,13 +371,26 @@ def to_csv(lots):
 
 # --- P&L ---------------------------------------------------------------------
 
+def dated_close(series, day):
+    """An exact close or a recent prior observation, never a future one."""
+    if not day or not series:
+        return None, None
+    i = bisect_right(series, day, key=lambda pair: pair[0]) - 1
+    if i >= 0:
+        observed, rate = series[i]
+        if (date.fromisoformat(day) - date.fromisoformat(observed)).days <= 7 and rate and rate > 0 and math.isfinite(rate):
+            return observed, rate
+    return None, None
+
+
 def close_on(series, day):
-    """The last close on or before day from [(YYYY-MM-DD, close)], oldest first.
-    A day before the series starts gets its first close."""
-    if not series:
-        return None
-    i = bisect_right([d for d, _ in series], day) - 1
-    return series[max(i, 0)][1]
+    return dated_close(series, day)[1]
+
+
+def known_sum(values):
+    """Do not present a subtotal as a complete result."""
+    values = list(values)
+    return None if None in values else sum(values)
 
 
 def pct(part, whole):
@@ -298,8 +403,8 @@ def value(lots, quotes, fx_now, fx_buy, base):
     quotes: symbol -> {"last", "chg", "pct", "date", "currency", "name"}, missing when
         Yahoo had no price.
     fx_now: ISO currency -> units of base for one unit today, missing when unknown.
-    fx_buy: lot id -> the same rate on the purchase date. Lots without one (no date,
-        or the rate history failed) use today's rate, so they show no currency effect.
+    fx_buy: lot id -> the same rate on the purchase date. Missing foreign rates
+        leave base cost, gain and FX effect unknown even when current value is known.
 
     Buy price and fees are in the currency the instrument is quoted in. Amounts in
     base currency count the cost at the purchase-date rate and the value at today's,
@@ -313,7 +418,9 @@ def value(lots, quotes, fx_now, fx_buy, base):
     for symbol, group in groups.items():
         q = quotes.get(symbol)
         iso, scale = money(q["currency"]) if q else ("", 1)
-        rate = fx_now.get(iso) if q else None
+        rate = 1.0 if iso == base else fx_now.get(iso)
+        if not rate or rate < 0 or not math.isfinite(rate):
+            rate = None
         rows = []
         for lot in sorted(group, key=lambda lot: lot.get("date") or "9999"):
             cost = lot["quantity"] * lot["price"] + (lot.get("fees") or 0)
@@ -323,14 +430,16 @@ def value(lots, quotes, fx_now, fx_buy, base):
                 row["value"] = lot["quantity"] * q["last"]
                 row["pnl"] = row["value"] - cost
                 row["pnl_pct"] = pct(row["pnl"], cost)
-            if rate is not None:
-                buy = fx_buy.get(lot["id"]) or rate
+            buy = 1.0 if iso == base else fx_buy.get(lot["id"])
+            if buy and buy > 0 and math.isfinite(buy):
                 row["cost_base"] = cost / scale * buy
+                row["fx_buy"] = buy
+            if rate is not None:
                 row["value_base"] = row["value"] / scale * rate
+            if rate is not None and row["cost_base"] is not None:
                 row["pnl_base"] = row["value_base"] - row["cost_base"]
                 row["pnl_pct_base"] = pct(row["pnl_base"], row["cost_base"])
                 row["fx_effect"] = cost / scale * (rate - buy)
-                row["fx_buy"] = buy
             rows.append(row)
 
         quantity = sum(r["quantity"] for r in rows)
@@ -345,11 +454,11 @@ def value(lots, quotes, fx_now, fx_buy, base):
             h["value"] = quantity * q["last"]
             h["pnl"] = h["value"] - cost
             h["pnl_pct"] = pct(h["pnl"], cost)
-        if h["priced"]:
-            for key in ("cost_base", "value_base", "fx_effect"):
-                h[key] = sum(r[key] for r in rows)
-            h["pnl_base"] = h["value_base"] - h["cost_base"]
+        for key in ("cost_base", "value_base", "fx_effect", "pnl_base"):
+            h[key] = known_sum(r[key] for r in rows)
+        if h["pnl_base"] is not None:
             h["pnl_pct_base"] = pct(h["pnl_base"], h["cost_base"])
+        if h["priced"]:
             h["day_base"] = quantity * q["chg"] / scale * rate
         holdings.append(h)
 
@@ -359,10 +468,11 @@ def value(lots, quotes, fx_now, fx_buy, base):
         h["weight"] = pct(h["value_base"], total)
     holdings.sort(key=lambda h: (not h["priced"], -(h["value_base"] or 0), h["symbol"]))
 
-    cost = sum(h["cost_base"] for h in priced)
+    cost = known_sum(h["cost_base"] for h in holdings)
+    pnl = known_sum(h["pnl_base"] for h in holdings)
     day = sum(h["day_base"] for h in priced)
-    totals = {"value": total, "cost": cost, "pnl": total - cost, "pnl_pct": pct(total - cost, cost),
-              "day": day, "day_pct": pct(day, total - day), "fx_effect": sum(h["fx_effect"] for h in priced),
+    totals = {"value": total, "cost": cost, "pnl": pnl, "pnl_pct": pct(pnl, cost) if pnl is not None else None,
+              "day": day, "day_pct": pct(day, total - day), "fx_effect": known_sum(h["fx_effect"] for h in holdings),
               "foreign": any(h["iso"] != base for h in priced), "lots": len(lots),
               "unpriced": [h["symbol"] for h in holdings if not h["priced"]]}
 

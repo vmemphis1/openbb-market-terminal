@@ -103,8 +103,8 @@ class CloseOn(unittest.TestCase):
     def test_lookup(self):
         self.assertEqual(close_on(self.series, "2024-03-15"), 1.52)
         self.assertEqual(close_on(self.series, "2024-03-17"), 1.52)  # weekend: Friday's close
-        self.assertEqual(close_on(self.series, "2024-03-30"), 1.53)
-        self.assertEqual(close_on(self.series, "2020-01-01"), 1.50)  # before the series: first close
+        self.assertIsNone(close_on(self.series, "2024-03-30"))  # stale
+        self.assertIsNone(close_on(self.series, "2020-01-01"))  # no future closes
         self.assertIsNone(close_on([], "2024-03-15"))
 
 
@@ -144,17 +144,20 @@ class Value(unittest.TestCase):
     def test_pence_are_converted(self):
         h = self.by["VOD.L"]
         self.assertEqual(h["iso"], "GBP")
-        self.assertAlmostEqual(h["cost_base"], 200)  # 10,000p = 100 GBP = 200 AUD
+        self.assertIsNone(h["cost_base"])  # undated, so no historical FX
         self.assertAlmostEqual(h["value_base"], 240)
-        self.assertAlmostEqual(h["fx_effect"], 0)  # no date: today's rate for the cost
+        self.assertIsNone(h["fx_effect"])
+        self.assertIsNone(h["pnl_base"])
+        self.assertEqual(h["pnl"], 2000)
         self.assertAlmostEqual(h["day_base"], -10)
 
     def test_totals_leave_out_unpriced(self):
         t = self.result["totals"]
         self.assertEqual(t["unpriced"], ["NOPE"])
         self.assertAlmostEqual(t["value"], 450 + 900 + 240)
-        self.assertAlmostEqual(t["cost"], 410 + 700 + 200)
-        self.assertAlmostEqual(t["pnl"], 280)
+        self.assertIsNone(t["cost"])
+        self.assertIsNone(t["pnl"])
+        self.assertIsNone(t["pnl_pct"])
         self.assertAlmostEqual(t["day"], 10 + 15 - 10)
         self.assertAlmostEqual(t["day_pct"], 15 / (1590 - 15) * 100)
         self.assertTrue(t["foreign"])
