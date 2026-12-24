@@ -263,7 +263,7 @@ function renderSummary(){
     tile("Cash",fmt(t.cash,2)) +
     tile("Unrealized",sign(t.pnl,2),cls(t.pnl)) +
     tile("Realized",sign(t.realized,2),cls(t.realized));
-  $("returns").innerHTML = ` · Modified Dietz since ${day(p.start) || "—"} · Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
+  $("returns").innerHTML = `Portfolio <b>${pc(p.return_pct)}</b> · Index <b>${pc(p.benchmark_pct)}</b> · Difference <b>${sign(p.excess_pp,2)} pp</b>
     ${p.error ? `<br><span class="down">${esc(p.error)}</span>` : ""}`;
 }
 
