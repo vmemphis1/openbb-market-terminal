@@ -41,8 +41,6 @@ def replay(entries, quotes, fx_now, histories, base, today):
             incomplete = True
         elif rate is None:
             warnings.add(f"Missing historical {iso}/{base} FX. Affected amounts unavailable.")
-        elif observed != day:
-            warnings.add("Estimated FX uses earlier closes. See dates in the journal.")
 
         row = {**entry, "iso": iso, "fx": rate, "fx_date": observed, "external": 0}
         if kind in ("buy", "sell"):
@@ -87,8 +85,6 @@ def replay(entries, quotes, fx_now, histories, base, today):
     cash_value = None if incomplete else known_sum(c["value"] for c in cash)
     nav = None if totals["unpriced"] or incomplete else known_sum([cash_value, totals["value"]])
     flows = [r for r in rows if r["external"]]
-    if any(r["kind"] == "buy" for r in flows):
-        warnings.add("Assumed deposits cover buy shortfalls. Review auto deposits in Journal.")
     net = None if incomplete else known_sum(r["external_base"] for r in flows)
     complete_fx = all(r["fx"] for r in rows)
     totals.update(cash=cash_value, nav=nav, net=net,
