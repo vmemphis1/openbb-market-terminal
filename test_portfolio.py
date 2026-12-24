@@ -89,6 +89,23 @@ class Csv(unittest.TestCase):
         self.assertEqual(csv_date("03/25/2024"), "2024-03-25")  # month first when it can only be that
         self.assertIsNone(csv_date(""))
 
+    def test_transaction_types(self):
+        rows, skipped, warnings = parse_csv(
+            "Symbol,Trade Date,Purchase Price,Quantity,Commission,Transaction Type\n"
+            "GME,20240701,21.25,67,1,SELL\n"
+            "GME,20240611,28.77,67,,BUY\n"
+            "GME,20240612,5,1,,\n"
+            "GME,20240613,5,-2,,Sold\n"
+            "GME,,21,1,,SELL\n"
+            "GME,20240614,21,1,,DIVIDEND\n")
+        self.assertEqual([(r.get("kind", "buy"), r["quantity"]) for r in rows],
+                         [("sell", 67), ("buy", 67), ("buy", 1), ("sell", 2)])
+        self.assertEqual((rows[0]["date"], rows[0]["price"], rows[0]["fees"]), ("2024-07-01", 21.25, 1))
+        self.assertEqual([s["line"] for s in skipped], [6, 7])
+        self.assertIn("date is required", skipped[0]["reason"])
+        self.assertIn("DIVIDEND", skipped[1]["reason"])
+        self.assertEqual(warnings, [])
+
     def test_round_trip(self):
         lots = [lot("BTC-USD", 0.00012345, 65000.5, "2024-01-02", 1.5), lot("VOD.L", 1000, 71.32)]
         again, skipped, warnings = parse_csv(to_csv(lots))

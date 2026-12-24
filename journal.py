@@ -1,5 +1,6 @@
 """Pure replay of the investment journal. All market data comes from server.py."""
 
+import re
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
@@ -7,10 +8,18 @@ from decimal import Decimal
 from portfolio import chronological, dated_close, known_sum, match_sales, money, pct, value
 
 
+# Yahoo drops delisted crypto pairs, but the pair names its own currency. The list is
+# explicit because share classes and warrants also use a hyphen (BRK-B, XYZ-WTA).
+PAIR_RE = re.compile(r".+-(AUD|USD|EUR|GBP|CAD|NZD|JPY|CHF|SGD|HKD|INR|KRW)")
+
+
 def units(entry, quotes):
     if "currency" in entry:
         return entry["currency"], 1
-    return money(quotes.get(entry["symbol"], {}).get("currency"))
+    currency = quotes.get(entry["symbol"], {}).get("currency")
+    if not currency and (pair := PAIR_RE.fullmatch(entry["symbol"])):
+        currency = pair[1]
+    return money(currency)
 
 
 def trade_amount(entry):
@@ -46,7 +55,7 @@ def replay(entries, quotes, fx_now, histories, base, today):
         if kind in ("buy", "sell"):
             gross, fee = trade_amount(entry)
             delta = ((-gross if kind == "buy" else gross) - fee) / scale
-            row["quote_unit"] = quotes.get(entry["symbol"], {}).get("currency")
+            row["quote_unit"] = quotes.get(entry["symbol"], {}).get("currency") or iso
             if kind == "sell":
                 parts = sales[entry["id"]]
                 costs = [sum(trade_amount(part)) / scale for part in parts]

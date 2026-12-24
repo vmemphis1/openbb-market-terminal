@@ -251,7 +251,7 @@ function render(){
   $("status").textContent = "refreshed " + new Date(P.now*1000).toLocaleTimeString("en-GB");
   $("warnings").hidden = !P.errors.length;
   $("warnings").textContent = P.errors.join(" · ");
-  $("replace").disabled = P.journal.some(e => e.kind !== "buy");
+  $("replace").disabled = P.journal.some(e => e.kind !== "buy" && e.kind !== "sell");
   if($("replace").disabled) $("replace").checked = false;
 }
 
@@ -489,15 +489,15 @@ $("file").addEventListener("change", async () => {
   const show = (html, err) => { out.innerHTML = html; out.className = "msg " + (err ? "err" : "ok"); };
   if(file.size > 5e6) return show("That file is too large for a portfolio export.", true);
   const replace = $("replace").checked;
-  if(replace && P?.totals.lots && !confirm(`Replace all ${plural(P.totals.lots,"current lot")} with the holdings in ${file.name}?`)) return;
+  if(replace && P?.journal.length && !confirm(`Replace all ${plural(P.journal.length,"current trade")} with the trades in ${file.name}?`)) return;
   show(`<span class="dim">Importing ${esc(file.name)}…</span>`);
   let r;
   try{ r = await api("/api/portfolio/import", {method:"POST", body:{csv: await file.text(), replace}}); }
   catch(e){ return show(esc(e.message), true); }
   const list = (items, title) => items.length ? `<div class="dim">${title}</div><ul>${items.slice(0,8).map(i =>
     `<li>Line ${i.line}${i.symbol ? ` (${esc(i.symbol)})` : ""}: ${esc(i.reason)}</li>`).join("")}${items.length > 8 ? `<li>and ${items.length - 8} more</li>` : ""}</ul>` : "";
-  show((r.added ? `Imported ${plural(r.added,"lot")} from ${esc(file.name)}${r.replaced ? ", replacing the previous holdings" : ""}.`
-                : `<span class="down">No holdings found in ${esc(file.name)}.</span>`) +
+  show((r.added ? `Imported ${plural(r.added - r.sells,"buy")}${r.sells ? ` and ${plural(r.sells,"sell")}` : ""} from ${esc(file.name)}${r.replaced ? ", replacing the previous holdings" : ""}.`
+                : `<span class="down">No trades found in ${esc(file.name)}.</span>`) +
        list(r.skipped, `Skipped ${plural(r.skipped.length,"row")}:`) + list(r.warnings, `Imported with changes:`), false);
   $("replace").checked = false;
   load();
